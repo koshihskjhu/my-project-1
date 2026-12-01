@@ -1,6 +1,7 @@
 import sys
 import traceback
 from pathlib import Path
+
 import pygame
 
 SRC_DIR = Path(__file__).resolve().parent
@@ -10,18 +11,21 @@ if str(SRC_DIR) not in sys.path:
 from game import Game
 
 
-def main() -> None:
+def main() -> int:
+    exit_code = 0
     try:
         if not pygame.get_init():
             pygame.init()
-        game = Game()
-        game.run()
+        Game().run()
     except Exception:
         traceback.print_exc()
-        input("Press Enter to exit...")
+        exit_code = 1
+        if sys.stdin is not None and sys.stdin.isatty():
+            input("Press Enter to exit...")
     finally:
         pygame.quit()
+    return exit_code
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

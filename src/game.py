@@ -1,8 +1,57 @@
+import json
+import math
 import random
+from dataclasses import dataclass
+
 import pygame
 import settings
 from enemy import Enemy
 from player import Player
+
+
+REF_X0, REF_Y0, REF_W = 65, 25, 900
+K = settings.WORLD_WIDTH / REF_W
+MIN_THICK = 18
+
+
+def P(x: float, y: float) -> tuple[int, int]:
+    return round((x - REF_X0) * K), round((y - REF_Y0) * K)
+
+
+def R(x: float, y: float, w: float, h: float) -> pygame.Rect:
+    px, py = P(x, y)
+    rect = pygame.Rect(px, py, max(MIN_THICK, round(w * K)), max(MIN_THICK, round(h * K)))
+    return rect.clip(pygame.Rect(0, 0, settings.WORLD_WIDTH, settings.WORLD_HEIGHT))
+
+
+@dataclass
+class GeneratorNode:
+    rect: pygame.Rect
+    progress: float = 0.0
+
+    @property
+    def done(self) -> bool:
+        return self.progress >= 1.0
+
+
+@dataclass
+class TrailNode:
+    x: float
+    y: float
+    ttl: float
+
+
+@dataclass
+class CorruptTrap:
+    x: float
+    y: float
+    radius: float
+
+
+@dataclass
+class PickupItem:
+    kind: str
+    rect: pygame.Rect
 
 
 class Game:
@@ -21,12 +70,19 @@ class Game:
 
         self.clock = pygame.time.Clock()
         self.font = pygame.font.SysFont(None, 26)
+        self.small_font = pygame.font.SysFont(None, 20)
         self.big_font = pygame.font.SysFont(None, 44)
         self.running = True
 
-        ww, wh = settings.WORLD_WIDTH, settings.WORLD_HEIGHT
-        b = 36
+        self._build_glass_houses_map()
+        self.best_score = self._load_highscore()
+        self.paused = False
+        self.cam_x = 0.0
+        self.cam_y = 0.0
+        self.reset()
 
+    def _build_glass_houses_map(self) -> None:
+        ww, wh, b = settings.WORLD_WIDTH, settings.WORLD_HEIGHT, settings.BORDER_SIZE
         self.border_walls = [
             pygame.Rect(0, 0, ww, b),
             pygame.Rect(0, wh - b, ww, b),
@@ -34,107 +90,212 @@ class Game:
             pygame.Rect(ww - b, 0, b, wh),
         ]
 
-        self.paths = [
-            pygame.Rect(220, 596, 1480, 88),
-            pygame.Rect(922, 140, 88, 1000),
-            pygame.Rect(340, 260, 88, 760),
-            pygame.Rect(1420, 220, 88, 840),
-            pygame.Rect(340, 260, 1168, 76),
-            pygame.Rect(340, 944, 1168, 76),
-        ]
+        self.solids: list[tuple[pygame.Rect, str]] = []
 
-        self.center_block = pygame.Rect(904, 578, 124, 124)
+        def add(kind: str, *rects: tuple[float, float, float, float]) -> None:
+            for r in rects:
+                self.solids.append((R(*r), kind))
 
-        self.left_tower_parts = [
-            pygame.Rect(236, 440, 84, 44),
-            pygame.Rect(408, 440, 84, 44),
-            pygame.Rect(236, 684, 84, 44),
-            pygame.Rect(408, 684, 84, 44),
-            pygame.Rect(236, 484, 44, 68),
-            pygame.Rect(236, 616, 44, 68),
-            pygame.Rect(448, 484, 44, 68),
-            pygame.Rect(448, 616, 44, 68),
-        ]
-
-        self.purple_zone = pygame.Rect(1160, 120, 210, 340)
-        self.right_upper_block = pygame.Rect(1540, 120, 310, 290)
-        self.right_lower_block = pygame.Rect(1360, 790, 490, 420)
-        self.bridge_rect = pygame.Rect(1570, 410, 112, 380)
-
-        self.cover_walls = [
-            pygame.Rect(120, 130, 220, 26),
-            pygame.Rect(120, 130, 26, 190),
-            pygame.Rect(220, 210, 26, 110),
-            pygame.Rect(560, 150, 26, 150),
-            pygame.Rect(560, 274, 130, 26),
-            pygame.Rect(480, 350, 140, 56),
-            pygame.Rect(740, 420, 96, 24),
-            pygame.Rect(740, 420, 24, 84),
-            pygame.Rect(920, 350, 140, 58),
-            pygame.Rect(540, 780, 24, 110),
-            pygame.Rect(540, 866, 108, 24),
-            pygame.Rect(380, 1040, 24, 90),
-            pygame.Rect(380, 1106, 280, 24),
-            pygame.Rect(680, 1060, 170, 76),
-            pygame.Rect(900, 1050, 28, 170),
-            pygame.Rect(1040, 890, 140, 64),
-        ]
-
-        self.brown_props = [
-            pygame.Rect(710, 110, 160, 66),
-            pygame.Rect(928, 736, 76, 36),
-            pygame.Rect(1360, 120, 160, 340),
-            pygame.Rect(72, 1080, 220, 120),
-        ]
-
-        self.floor_dots = [
-            ((276, 192), (72, 224, 240)),
-            ((492, 236), (224, 214, 92)),
-            ((388, 324), (178, 214, 174)),
-            ((704, 356), (178, 214, 174)),
-            ((828, 304), (224, 214, 92)),
-            ((592, 516), (178, 214, 174)),
-            ((776, 572), (224, 214, 92)),
-            ((844, 772), (178, 214, 174)),
-            ((972, 844), (224, 214, 92)),
-            ((288, 964), (224, 214, 92)),
-            ((264, 1052), (72, 224, 240)),
-            ((488, 1084), (178, 214, 174)),
-            ((832, 1132), (72, 224, 240)),
-            ((1152, 1112), (224, 214, 92)),
-        ]
-
-        self.bushes = [
-            pygame.Rect(630, 520, 48, 48),
-            pygame.Rect(770, 710, 46, 46),
-            pygame.Rect(1080, 740, 48, 48),
-            pygame.Rect(220, 880, 52, 52),
-            pygame.Rect(1220, 210, 50, 50),
-            pygame.Rect(1220, 350, 50, 50),
-            pygame.Rect(1260, 145, 44, 44),
-            pygame.Rect(1220, 1080, 54, 54),
-        ]
-
-        self.trees = [
-            (130, 510, 28),
-            (660, 420, 26),
-            (1130, 540, 30),
-            (520, 1190, 28),
-            (1260, 680, 26),
-        ]
-
-        self.walls = (
-            self.border_walls
-            + [self.center_block]
-            + self.left_tower_parts
-            + [self.right_upper_block, self.right_lower_block]
-            + self.cover_walls
-            + self.brown_props
+        add(
+            "thin",
+            (128, 50, 10, 38), (128, 78, 58, 10),
+            (186, 108, 10, 30),
+            (120, 158, 42, 10), (178, 158, 66, 12), (236, 92, 10, 80),
+            (322, 100, 10, 46),
+            (322, 170, 10, 72), (322, 232, 40, 10),
+            (498, 112, 46, 22),
+            (408, 318, 48, 10), (408, 318, 10, 34),
+            (275, 510, 36, 10), (302, 510, 10, 68),
+            (237, 634, 28, 12), (255, 640, 12, 48), (258, 676, 136, 14),
+            (62, 695, 10, 57), (62, 742, 52, 10),
+            (132, 742, 40, 10), (160, 705, 10, 47),
+            (430, 798, 10, 72),
         )
 
-        self.cam_x = 0.0
-        self.cam_y = 0.0
-        self.reset()
+        add(
+            "slab",
+            (255, 240, 35, 52), (290, 268, 28, 24),
+            (505, 228, 28, 60), (478, 256, 30, 32),
+            (555, 600, 33, 58), (520, 614, 36, 44),
+            (350, 742, 56, 76), (322, 768, 30, 50),
+            (62, 618, 40, 36),
+        )
+
+        self.glass_house = R(135, 335, 115, 118)
+        add(
+            "gray",
+            (135, 335, 40, 28), (210, 335, 40, 28),
+            (135, 425, 40, 28), (210, 425, 40, 28),
+            (135, 363, 28, 62), (222, 363, 28, 62),
+        )
+
+        self.pillar = R(432, 412, 60, 70)
+        add("pillar", (432, 412, 60, 70))
+
+        add("mountain", (355, 30, 72, 66))
+        add("mountain", (25, 812, 60, 92), (82, 838, 50, 40), (105, 864, 122, 32))
+
+        self.small_mountain = R(690, 40, 255, 300)
+        add("mountain", (690, 40, 255, 300))
+        add("mountain", (640, 338, 140, 40), (602, 352, 92, 32), (628, 378, 150, 30))
+        add("thin", (682, 45, 10, 258))
+        self.pink_zone = R(608, 65, 85, 255)
+
+        self.big_mountain = R(700, 565, 255, 340)
+        self.big_mountain_floor = R(740, 605, 175, 260)
+        add(
+            "mountain",
+            (700, 565, 105, 40), (847, 565, 108, 40),
+            (700, 605, 40, 95), (700, 790, 40, 115),
+            (915, 605, 40, 300),
+            (740, 865, 175, 40),
+        )
+        add("gray", (770, 680, 25, 100), (835, 770, 65, 14))
+
+        self.bridge = R(805, 350, 42, 322)
+        add("crate", (562, 392, 34, 34), (568, 424, 30, 26), (725, 455, 38, 32), (690, 510, 24, 24))
+
+        self.trees: list[tuple[int, int, int, tuple[int, int, int]]] = []
+        pale = [(461, 160), (371, 176), (233, 214), (153, 266), (292, 350), (570, 351), (222, 515),
+                (384, 519), (471, 549), (147, 612), (352, 614), (605, 732), (626, 757), (240, 785), (491, 788)]
+        dark = [(321, 420), (211, 688), (514, 748)]
+        yellow = [(146, 196), (409, 222), (361, 342), (535, 321), (488, 618), (591, 822)]
+        for pos in pale:
+            self.trees.append((*P(*pos), round(11 * K), settings.COLOR_TREE_PALE))
+        for pos in dark:
+            self.trees.append((*P(*pos), round(15 * K), settings.COLOR_TREE_DARK))
+        for pos in yellow:
+            self.trees.append((*P(*pos), round(10 * K), settings.COLOR_TREE_YELLOW))
+        for tx, ty, _, _ in self.trees:
+            self.solids.append((pygame.Rect(tx - 9, ty - 9, 18, 18), "trunk"))
+
+        self.bushes = [P(*p) for p in [(630, 130), (718, 132), (768, 205), (676, 265), (812, 250), (868, 520), (895, 430)]]
+
+        self.base_walls = self.border_walls + [r for r, _ in self.solids]
+
+        self.generator_spots = [
+            P(172, 140), P(308, 133), P(104, 723), P(418, 763), P(410, 832), P(893, 732), P(650, 210),
+        ]
+        self.survivor_spawns = [P(190, 300), P(560, 200), P(380, 700), P(150, 520), P(620, 560)]
+        self.killer_spawns = [P(780, 480), P(260, 860)]
+        self.item_spots = [
+            P(175, 195), P(275, 395), P(465, 250), P(575, 635),
+            P(365, 780), P(635, 200), P(775, 495), P(825, 735),
+            P(120, 735), P(455, 450),
+        ]
+
+        self.world_surface = self._render_world_surface()
+
+    def _render_world_surface(self) -> pygame.Surface:
+        surf = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT))
+        surf.fill(settings.COLOR_GRASS)
+        for gy in range(0, settings.WORLD_HEIGHT, 128):
+            for gx in range(0, settings.WORLD_WIDTH, 128):
+                if (gx // 128 + gy // 128) % 2 == 0:
+                    pygame.draw.rect(surf, settings.COLOR_GRASS_ALT, pygame.Rect(gx, gy, 128, 128))
+
+        pygame.draw.rect(surf, settings.COLOR_PINK_ZONE, self.pink_zone)
+        pygame.draw.rect(surf, settings.COLOR_GRAY_FLOOR, self.big_mountain_floor)
+        pygame.draw.rect(surf, settings.COLOR_HOLE, self.glass_house.inflate(-56, -56))
+
+        palette = {
+            "thin": (settings.COLOR_SHADOW, settings.COLOR_THIN_WALL, settings.COLOR_THIN_WALL_TRIM, (3, 5), 2),
+            "slab": (settings.COLOR_SHADOW, settings.COLOR_SLAB, settings.COLOR_SLAB_TRIM, (5, 7), 2),
+            "gray": (settings.COLOR_SHADOW, settings.COLOR_GRAY, settings.COLOR_GRAY_TRIM, (6, 8), 2),
+            "mountain": (settings.COLOR_MOUNTAIN_SHADOW, settings.COLOR_MOUNTAIN, settings.COLOR_MOUNTAIN_TRIM, (8, 10), 3),
+            "pillar": (settings.COLOR_MOUNTAIN_SHADOW, settings.COLOR_PILLAR, settings.COLOR_MOUNTAIN_TRIM, (8, 12), 3),
+            "crate": (settings.COLOR_SHADOW, settings.COLOR_CRATE, (150, 120, 30), (4, 5), 2),
+        }
+        for rect, kind in self.solids:
+            if kind == "trunk":
+                continue
+            shadow, fill, trim, offset, trim_w = palette[kind]
+            pygame.draw.rect(surf, shadow, rect.move(*offset))
+            pygame.draw.rect(surf, fill, rect)
+            pygame.draw.rect(surf, trim, rect, trim_w)
+
+        roof = R(835, 30, 105, 100)
+        pygame.draw.rect(surf, settings.COLOR_GRAY, roof)
+        pygame.draw.rect(surf, settings.COLOR_GRAY_TRIM, roof, 3)
+        tower = R(885, 145, 40, 55)
+        pygame.draw.rect(surf, (190, 70, 70), tower)
+        pygame.draw.rect(surf, (230, 230, 235), tower, 3)
+
+        cell = self.pillar.inflate(-18, -24)
+        cell.midtop = (self.pillar.centerx, self.pillar.top + 6)
+        pygame.draw.rect(surf, settings.COLOR_CELL, cell)
+        pygame.draw.rect(surf, (150, 120, 30), cell, 3)
+
+        pygame.draw.rect(surf, (96, 30, 30), self.bridge.move(6, 8))
+        pygame.draw.rect(surf, settings.COLOR_BRIDGE, self.bridge)
+        for y in range(self.bridge.top + 10, self.bridge.bottom - 6, 26):
+            pygame.draw.rect(
+                surf,
+                settings.COLOR_BRIDGE_STRIPE,
+                pygame.Rect(self.bridge.left + 8, y, self.bridge.width - 16, 13),
+            )
+
+        for bx, by in self.bushes:
+            pygame.draw.circle(surf, (24, 52, 38), (bx + 4, by + 5), 20)
+            pygame.draw.circle(surf, settings.COLOR_BUSH, (bx, by), 20)
+
+        for tx, ty, tr, color in self.trees:
+            pygame.draw.circle(surf, settings.COLOR_SHADOW, (tx + 6, ty + 9), tr)
+            pygame.draw.circle(surf, color, (tx, ty), tr)
+            pygame.draw.circle(surf, (255, 255, 255), (tx - tr // 3, ty - tr // 3), max(3, tr // 5))
+
+        for border in self.border_walls:
+            pygame.draw.rect(surf, settings.COLOR_BORDER, border)
+        pygame.draw.rect(
+            surf,
+            settings.COLOR_BORDER_TRIM,
+            pygame.Rect(
+                settings.BORDER_SIZE - 4,
+                settings.BORDER_SIZE - 4,
+                settings.WORLD_WIDTH - 2 * settings.BORDER_SIZE + 8,
+                settings.WORLD_HEIGHT - 2 * settings.BORDER_SIZE + 8,
+            ),
+            4,
+        )
+        return surf.convert()
+
+    def _free_point(self, pt: tuple[int, int], size: int) -> tuple[int, int]:
+        half = size // 2
+        if not any(pygame.Rect(pt[0] - half, pt[1] - half, size, size).colliderect(w) for w in self.base_walls):
+            return pt
+        for step in range(16, 160, 16):
+            for ox, oy in ((step, 0), (-step, 0), (0, step), (0, -step), (step, step), (-step, -step), (step, -step), (-step, step)):
+                cand = (pt[0] + ox, pt[1] + oy)
+                r = pygame.Rect(cand[0] - half, cand[1] - half, size, size)
+                if 60 <= r.left and r.right <= settings.WORLD_WIDTH - 60 and 60 <= r.top and r.bottom <= settings.WORLD_HEIGHT - 60:
+                    if not any(r.colliderect(w) for w in self.base_walls):
+                        return cand
+        return pt
+
+    def _load_highscore(self) -> int:
+        try:
+            data = json.loads(settings.HIGHSCORE_FILE.read_text(encoding="utf-8"))
+            return max(0, int(data.get("best", 0)))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0
+
+    def _save_highscore(self) -> None:
+        try:
+            settings.HIGHSCORE_FILE.write_text(json.dumps({"best": self.best_score}), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _finish_round(self, text: str, won: bool = False) -> None:
+        self.game_over = True
+        self.won = won
+        self.status_text = text
+        if won:
+            self.score += self.time_left
+        final = int(self.score)
+        if final > self.best_score:
+            self.best_score = final
+            self.new_record = True
+            self._save_highscore()
 
     def _update_camera(self, dt: float) -> None:
         target_x = self.player.rect.centerx - settings.VIEW_WIDTH / 2.0
@@ -199,35 +360,59 @@ class Game:
         self.screen.blit(scaled_surf, (offset_x, offset_y))
         pygame.display.flip()
 
-    def _spawn_relics(self) -> list[pygame.Rect]:
-        relics: list[pygame.Rect] = []
-        attempts = 0
-        while len(relics) < settings.RELIC_COUNT and attempts < 2000:
-            attempts += 1
-            rect = pygame.Rect(
-                random.randint(80, settings.WORLD_WIDTH - 100),
-                random.randint(80, settings.WORLD_HEIGHT - 100),
-                22,
-                22,
-            )
-            if rect.colliderect(self.player.rect) or rect.colliderect(self.enemy.rect):
-                continue
-            if any(rect.colliderect(w) for w in self.walls):
-                continue
-            if any(rect.colliderect(r) for r in relics):
-                continue
-            relics.append(rect)
-        return relics
-
     def reset(self) -> None:
-        self.player = Player(360, 290)
-        self.enemy = Enemy(1440, 620)
-        self.relics = self._spawn_relics()
-        self.collected = 0
-        self.wave = 1
+        spawn = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
+        half = settings.PLAYER_SIZE // 2
+        self.player = Player(spawn[0] - half, spawn[1] - half)
+
+        far = max(self.killer_spawns, key=lambda p: (p[0] - spawn[0]) ** 2 + (p[1] - spawn[1]) ** 2)
+        far = self._free_point(far, settings.KILLER_SIZE)
+        khalf = settings.KILLER_SIZE // 2
+        self.enemy = Enemy(far[0] - khalf, far[1] - khalf)
+        self.base_killer_speed = self.enemy.speed
+
+        chosen_spots = random.sample(self.generator_spots, settings.GENERATOR_COUNT)
+        self.generators: list[GeneratorNode] = []
+        gsize = settings.GENERATOR_SIZE
+        for raw_pt in chosen_spots:
+            pt = self._free_point(raw_pt, gsize)
+            r = pygame.Rect(0, 0, gsize, gsize)
+            r.center = pt
+            self.generators.append(GeneratorNode(rect=r))
+
+        self.items: list[PickupItem] = []
+        item_pool = [self._free_point(p, 24) for p in self.item_spots]
+        for idx, pt in enumerate(random.sample(item_pool, min(settings.ITEM_SPAWN_COUNT, len(item_pool)))):
+            ir = pygame.Rect(0, 0, 22, 22)
+            ir.center = pt
+            self.items.append(PickupItem(kind="medkit" if idx % 2 == 0 else "cola", rect=ir))
+
+        self.near_generator: GeneratorNode | None = None
+        self.repairing: GeneratorNode | None = None
+
+        self.trail: list[TrailNode] = []
+        self.last_trail_pos = (float(self.enemy.rect.centerx), float(self.enemy.rect.centery))
+        self.traps: list[CorruptTrap] = []
+        self.trap_cd = 2.0
+
+        self.spikes: list[pygame.Rect] = []
+        self.spike_timer = 0.0
+        self.spike_cd = 4.0
+
+        self.corrupt_timer = 0.0
+        self.corrupt_slow_timer = 0.0
+        self.cola_timer = 0.0
+        self.terror_level = 0.0
+        self.in_chase = False
+        self.anim_time = 0.0
+
+        self.repaired = 0
         self.score = 0.0
         self.time_left = settings.ROUND_TIME_LIMIT
         self.game_over = False
+        self.won = False
+        self.new_record = False
+        self.paused = False
         self.status_text = ""
 
         self.cam_x = max(
@@ -250,143 +435,306 @@ class Game:
                     (max(640, event.w), max(480, event.h)),
                     pygame.RESIZABLE,
                 )
+            elif event.type == pygame.WINDOWFOCUSLOST:
+                if not self.game_over:
+                    self.paused = True
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_F11:
                     self._toggle_fullscreen()
+                elif event.key in (pygame.K_p, pygame.K_ESCAPE) and not self.game_over:
+                    self.paused = not self.paused
                 elif event.key == pygame.K_r and self.game_over:
                     self.reset()
 
-    def update(self, dt: float) -> None:
-        if self.game_over:
+    def _spawn_spike_wall(self) -> None:
+        ex, ey = self.enemy.rect.center
+        px, py = self.player.rect.center
+        dx, dy = px - ex, py - ey
+        self.spikes.clear()
+        if abs(dx) >= abs(dy):
+            dir_x = 1 if dx >= 0 else -1
+            base_x = int(ex + dir_x * 64)
+            for i in range(-2, 3):
+                r = pygame.Rect(base_x - 14, int(ey + i * 32 - 14), 28, 28)
+                if not any(r.colliderect(w) for w in self.base_walls) and not r.colliderect(self.player.rect):
+                    self.spikes.append(r)
+        else:
+            dir_y = 1 if dy >= 0 else -1
+            base_y = int(ey + dir_y * 64)
+            for i in range(-2, 3):
+                r = pygame.Rect(int(ex + i * 32 - 14), base_y - 14, 28, 28)
+                if not any(r.colliderect(w) for w in self.base_walls) and not r.colliderect(self.player.rect):
+                    self.spikes.append(r)
+        self.spike_timer = settings.KILLER_SPIKE_DURATION
+        self.spike_cd = settings.KILLER_SPIKE_COOLDOWN
+
+    def _update_items(self, dt: float) -> None:
+        if self.cola_timer > 0.0:
+            self.cola_timer = max(0.0, self.cola_timer - dt)
+
+        for item in self.items[:]:
+            if self.player.rect.colliderect(item.rect):
+                self.items.remove(item)
+                self.score += 15.0
+                if item.kind == "medkit":
+                    self.player.hp = min(float(settings.PLAYER_MAX_HP), self.player.hp + settings.MEDKIT_HEAL)
+                else:
+                    self.cola_timer = settings.COLA_BOOST_TIME
+                    self.player.stamina = min(float(settings.PLAYER_MAX_STAMINA), self.player.stamina + settings.COLA_STAMINA_GAIN)
+                    self.player.exhausted = False
+
+    def _update_john_doe(self, dt: float) -> None:
+        ex, ey = float(self.enemy.rect.centerx), float(self.enemy.rect.centery)
+        px, py = float(self.player.rect.centerx), float(self.player.rect.centery)
+        dist_to_player = ((px - ex) ** 2 + (py - ey) ** 2) ** 0.5
+
+        self.terror_level = max(0.0, min(1.0, 1.0 - dist_to_player / settings.TERROR_RADIUS))
+        self.in_chase = dist_to_player <= settings.CHASE_RADIUS
+
+        if ((ex - self.last_trail_pos[0]) ** 2 + (ey - self.last_trail_pos[1]) ** 2) ** 0.5 >= settings.KILLER_TRAIL_SPAWN_DIST:
+            self.trail.append(TrailNode(ex, ey, settings.KILLER_TRAIL_LIFETIME))
+            self.last_trail_pos = (ex, ey)
+        for node in self.trail:
+            node.ttl -= dt
+        self.trail = [n for n in self.trail if n.ttl > 0.0]
+
+        self.trap_cd -= dt
+        if self.trap_cd <= 0.0 and len(self.traps) < settings.KILLER_TRAP_MAX:
+            trap_rect = pygame.Rect(int(ex) - 18, int(ey) - 18, 36, 36)
+            if not any(trap_rect.colliderect(w) for w in self.base_walls):
+                self.traps.append(CorruptTrap(ex, ey, settings.KILLER_TRAP_RADIUS))
+                self.trap_cd = settings.KILLER_TRAP_COOLDOWN
+
+        if self.spike_timer > 0.0:
+            self.spike_timer = max(0.0, self.spike_timer - dt)
+            self.enemy.spike_boosted = True
+            self.enemy.speed = min(settings.KILLER_SPEED_MAX * 1.1, self.base_killer_speed * settings.KILLER_SPIKE_SPEED_MULT)
+            if self.spike_timer == 0.0:
+                self.spikes.clear()
+                self.enemy.spike_boosted = False
+                self.enemy.speed = self.base_killer_speed
+        else:
+            self.enemy.spike_boosted = False
+            self.spike_cd -= dt
+            if self.spike_cd <= 0.0 and dist_to_player < 260.0:
+                self._spawn_spike_wall()
+
+        for trap in self.traps[:]:
+            if ((px - trap.x) ** 2 + (py - trap.y) ** 2) ** 0.5 <= trap.radius + 14.0:
+                self.traps.remove(trap)
+                self.corrupt_timer = max(self.corrupt_timer, 4.0)
+                self.corrupt_slow_timer = max(self.corrupt_slow_timer, 3.0)
+
+        for node in self.trail:
+            if ((px - node.x) ** 2 + (py - node.y) ** 2) ** 0.5 <= 22.0:
+                self.corrupt_timer = max(self.corrupt_timer, 2.0)
+
+        if self.corrupt_slow_timer > 0.0:
+            self.corrupt_slow_timer = max(0.0, self.corrupt_slow_timer - dt)
+
+        if self.corrupt_timer > 0.0:
+            self.corrupt_timer = max(0.0, self.corrupt_timer - dt)
+            self.player.hp = max(0.0, self.player.hp - settings.CORRUPT_DOT_DPS * dt)
+
+    def _update_repair(self, dt: float, keys) -> None:
+        self.near_generator = None
+        self.repairing = None
+        best_dist = float("inf")
+
+        for gen in self.generators:
+            if gen.done:
+                continue
+            dx = self.player.rect.centerx - gen.rect.centerx
+            dy = self.player.rect.centery - gen.rect.centery
+            d = (dx * dx + dy * dy) ** 0.5
+            if d <= settings.GENERATOR_RANGE and d < best_dist:
+                best_dist = d
+                self.near_generator = gen
+
+        if self.near_generator is None or not keys[pygame.K_e] or self.player.invuln_timer > 0.0:
             return
 
+        gen = self.near_generator
+        self.repairing = gen
+        gen.progress = min(1.0, gen.progress + dt / settings.GENERATOR_REPAIR_TIME)
+        if gen.done:
+            self.repaired += 1
+            self.score += settings.GENERATOR_SCORE
+            self.base_killer_speed = min(settings.KILLER_SPEED_MAX, self.base_killer_speed + settings.KILLER_SPEED_STEP)
+            if self.spike_timer <= 0.0:
+                self.enemy.speed = self.base_killer_speed
+
+    def update(self, dt: float) -> None:
+        if self.game_over or self.paused:
+            return
+
+        self.anim_time += dt
+        active_walls = self.base_walls + self.spikes
         keys = pygame.key.get_pressed()
-        self.player.update(dt, keys, self.walls)
-        self.enemy.update(dt, self.player.rect, self.walls)
+
+        speed_mult = 1.0
+        if self.corrupt_slow_timer > 0.0:
+            speed_mult *= settings.CORRUPT_TRAP_SLOW
+        if self.cola_timer > 0.0:
+            speed_mult *= settings.COLA_SPEED_MULT
+
+        self.player.update(dt, keys, active_walls, speed_mult=speed_mult)
+        self._update_items(dt)
+        self.enemy.update(dt, self.player.rect, active_walls)
+        self._update_john_doe(dt)
         self._update_camera(dt)
         self._update_fog()
 
         self.score += dt
         self.time_left = max(0.0, self.time_left - dt)
 
-        for relic in self.relics[:]:
-            if self.player.rect.colliderect(relic):
-                self.relics.remove(relic)
-                self.collected += 1
-                self.score += 15.0
+        self._update_repair(dt, keys)
 
-        if not self.relics:
-            self.wave += 1
-            self.enemy.speed += settings.KILLER_SPEED_STEP
-            self.relics = self._spawn_relics()
+        if self.repaired >= len(self.generators):
+            self._finish_round("SURVIVOR ESCAPED — ALL GENERATORS FIXED", won=True)
+            return
 
         if self.player.rect.colliderect(self.enemy.rect):
             self.player.take_damage(settings.PLAYER_HIT_DAMAGE)
-            if self.player.hp <= 0:
-                self.game_over = True
-                self.status_text = "CAUGHT BY THE KILLER — Press R to Restart"
 
-        if self.time_left <= 0 and not self.game_over:
-            self.game_over = True
-            self.status_text = "TIME UP — Press R to Restart"
+        if self.player.hp <= 0.0:
+            self._finish_round("SLAIN BY JOHN DOE")
+            return
 
-    def draw_map(self) -> None:
-        cam_x = int(round(self.cam_x))
-        cam_y = int(round(self.cam_y))
-        view = pygame.Rect(cam_x, cam_y, settings.VIEW_WIDTH, settings.VIEW_HEIGHT)
+        if self.time_left <= 0.0 and not self.game_over:
+            self._finish_round("TIME EXPIRED")
 
-        self.view_surface.fill(settings.COLOR_GRASS)
+    def _draw_bar(self, x: int, y: int, w: int, h: int, ratio: float, color: tuple[int, int, int]) -> None:
+        pygame.draw.rect(self.canvas, (36, 40, 48), (x, y, w, h), border_radius=2)
+        fill_w = int(w * max(0.0, min(1.0, ratio)))
+        if fill_w > 0:
+            pygame.draw.rect(self.canvas, color, (x, y, fill_w, h), border_radius=2)
+        pygame.draw.rect(self.canvas, (112, 118, 132), (x, y, w, h), 1, border_radius=2)
 
-        for gy in range(0, settings.WORLD_HEIGHT, 128):
-            for gx in range(0, settings.WORLD_WIDTH, 128):
-                tile = pygame.Rect(gx, gy, 128, 128)
-                if tile.colliderect(view) and ((gx // 128 + gy // 128) % 2 == 0):
-                    pygame.draw.rect(self.view_surface, settings.COLOR_GRASS_ALT, tile.move(-cam_x, -cam_y))
+    def _draw_hud(self) -> None:
+        pygame.draw.rect(self.canvas, settings.COLOR_HUD_BG, (0, 0, settings.SCREEN_WIDTH, settings.HUD_HEIGHT))
 
-        for path in self.paths:
-            if path.inflate(12, 12).colliderect(view):
-                pygame.draw.rect(self.view_surface, settings.COLOR_DIRT_EDGE, path.inflate(6, 6).move(-cam_x, -cam_y))
-                pygame.draw.rect(self.view_surface, settings.COLOR_DIRT_PATH, path.move(-cam_x, -cam_y))
+        self._draw_bar(14, 9, 152, 11, self.player.hp / settings.PLAYER_MAX_HP, settings.COLOR_HP)
+        stamina_color = settings.COLOR_STAMINA_EXHAUSTED if self.player.exhausted else settings.COLOR_STAMINA
+        self._draw_bar(14, 24, 152, 11, self.player.stamina / settings.PLAYER_MAX_STAMINA, stamina_color)
 
-        if self.purple_zone.colliderect(view):
-            pygame.draw.rect(self.view_surface, settings.COLOR_PURPLE_ZONE, self.purple_zone.move(-cam_x, -cam_y))
-            pygame.draw.rect(self.view_surface, (72, 60, 82), self.purple_zone.move(-cam_x, -cam_y), 3)
+        time_color = settings.COLOR_WARNING if self.time_left <= 20 else settings.COLOR_HUD_TEXT
+        parts = [
+            (f"HP {int(self.player.hp)}", settings.COLOR_HUD_TEXT),
+            (f"GEN {self.repaired}/{len(self.generators)}", settings.COLOR_HUD_TEXT),
+            (f"{int(self.time_left)}s", time_color),
+            (f"SCORE {int(self.score)}", settings.COLOR_HUD_TEXT),
+            (f"BEST {self.best_score}", settings.COLOR_HUD_MUTED),
+        ]
+        if self.in_chase:
+            parts.append(("CHASE", settings.COLOR_WARNING))
+        elif self.terror_level > 0.15:
+            parts.append(("TERROR", settings.COLOR_TERROR_PULSE))
+        if self.cola_timer > 0.0:
+            parts.append((f"COLA {self.cola_timer:.1f}s", settings.COLOR_COLA))
+        if self.corrupt_slow_timer > 0.0:
+            parts.append((f"SLOW {self.corrupt_slow_timer:.1f}s", settings.COLOR_SLOW_BAR))
+        if self.corrupt_timer > 0.0:
+            parts.append((f"CORRUPTED {self.corrupt_timer:.1f}s", settings.COLOR_CORRUPT_BAR))
 
-        for pos, col in self.floor_dots:
-            sx, sy = pos[0] - cam_x, pos[1] - cam_y
-            if -20 <= sx <= settings.VIEW_WIDTH + 20 and -20 <= sy <= settings.VIEW_HEIGHT + 20:
-                pygame.draw.circle(self.view_surface, col, (sx, sy), 7)
+        x = 184
+        for text, color in parts:
+            surf = self.font.render(text, True, color)
+            self.canvas.blit(surf, (x, 12))
+            x += surf.get_width() + 16
 
-        for item in self.brown_props:
-            if item.inflate(16, 16).colliderect(view):
-                pygame.draw.rect(self.view_surface, (44, 28, 18), item.move(8 - cam_x, 10 - cam_y))
-                pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_ROOF, item.move(-cam_x, -cam_y))
-                pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_TRIM, item.move(-cam_x, -cam_y), 3)
+        hint = self.small_font.render(
+            "WASD/Arrows: Move   Shift: Sprint   Hold E: Repair   Red: Medkit   Blue: Cola   P: Pause   F11: Fullscreen",
+            True,
+            settings.COLOR_HUD_MUTED,
+        )
+        self.canvas.blit(hint, (10, settings.SCREEN_HEIGHT - 22))
 
-        for part in self.left_tower_parts:
-            if part.inflate(16, 16).colliderect(view):
-                pygame.draw.rect(self.view_surface, (34, 38, 44), part.move(6 - cam_x, 8 - cam_y))
-                pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_DARK, part.move(-cam_x, -cam_y))
-                pygame.draw.rect(self.view_surface, (96, 104, 118), part.move(-cam_x, -cam_y), 2)
+        if self.near_generator is not None and not self.game_over and not self.paused:
+            pct = int(self.near_generator.progress * 100)
+            text = f"Repairing... {pct}%" if self.repairing else f"Hold E to repair ({pct}%)"
+            prompt = self.font.render(text, True, settings.COLOR_HUD_TEXT)
+            rect = prompt.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT - 60))
+            pygame.draw.rect(self.canvas, settings.COLOR_HUD_BG, rect.inflate(22, 10), border_radius=6)
+            pygame.draw.rect(self.canvas, settings.COLOR_GEN_OFF, rect.inflate(22, 10), 1, border_radius=6)
+            self.canvas.blit(prompt, rect)
 
-        if self.right_upper_block.inflate(16, 16).colliderect(view):
-            pygame.draw.rect(self.view_surface, (44, 28, 18), self.right_upper_block.move(8 - cam_x, 10 - cam_y))
-            pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_ROOF, self.right_upper_block.move(-cam_x, -cam_y))
-            pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_TRIM, self.right_upper_block.move(-cam_x, -cam_y), 3)
+    def _draw_terror_vignette(self) -> None:
+        if self.terror_level <= 0.02 or self.game_over or self.paused:
+            return
+        freq = 9.0 if self.in_chase else 4.5
+        beat = 0.5 + 0.5 * math.sin(self.anim_time * freq)
+        alpha = int(min(115, self.terror_level * (45 + 55 * beat)))
+        pulse_surf = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.rect(
+            pulse_surf,
+            (*settings.COLOR_TERROR_PULSE, alpha),
+            pygame.Rect(0, settings.HUD_HEIGHT, settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT - settings.HUD_HEIGHT),
+            18,
+        )
+        self.canvas.blit(pulse_surf, (0, 0))
 
-        if self.right_lower_block.inflate(16, 16).colliderect(view):
-            pygame.draw.rect(self.view_surface, (44, 28, 18), self.right_lower_block.move(8 - cam_x, 10 - cam_y))
-            pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_ROOF, self.right_lower_block.move(-cam_x, -cam_y))
-            pygame.draw.rect(self.view_surface, settings.COLOR_BUILDING_TRIM, self.right_lower_block.move(-cam_x, -cam_y), 3)
+    def _draw_overlay(self, lines: list[tuple[str, bool]]) -> None:
+        overlay = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        self.canvas.blit(overlay, (0, 0))
 
-        if self.bridge_rect.colliderect(view):
-            b_draw = self.bridge_rect.move(-cam_x, -cam_y)
-            pygame.draw.rect(self.view_surface, (86, 22, 22), b_draw.move(6, 8))
-            pygame.draw.rect(self.view_surface, settings.COLOR_BRIDGE, b_draw)
-            for y in range(self.bridge_rect.top + 12, self.bridge_rect.bottom - 8, 28):
-                pygame.draw.rect(
-                    self.view_surface,
-                    (215, 215, 215),
-                    pygame.Rect(b_draw.left + 10, y - cam_y, b_draw.width - 20, 14),
-                )
-
-        for wall in self.cover_walls:
-            if wall.inflate(12, 12).colliderect(view):
-                pygame.draw.rect(self.view_surface, settings.COLOR_WALL_SHADOW, wall.move(4 - cam_x, 6 - cam_y))
-                pygame.draw.rect(self.view_surface, settings.COLOR_WALL_LIGHT, wall.move(-cam_x, -cam_y))
-                pygame.draw.rect(self.view_surface, (112, 108, 100), wall.move(-cam_x, -cam_y), 2)
-
-        if self.center_block.inflate(16, 16).colliderect(view):
-            c_draw = self.center_block.move(-cam_x, -cam_y)
-            pygame.draw.rect(self.view_surface, (82, 64, 18), self.center_block.move(8 - cam_x, 12 - cam_y))
-            pygame.draw.rect(self.view_surface, settings.COLOR_CENTER_YELLOW, c_draw)
-            pygame.draw.rect(self.view_surface, (142, 114, 24), c_draw, 4)
-
-        for bush in self.bushes:
-            if bush.inflate(16, 16).colliderect(view):
-                r = bush.width // 2
-                pygame.draw.circle(self.view_surface, (18, 38, 22), (bush.centerx + 4 - cam_x, bush.centery + 6 - cam_y), r)
-                pygame.draw.circle(self.view_surface, settings.COLOR_BUSH, (bush.centerx - cam_x, bush.centery - cam_y), r)
-
-        for tx, ty, tr in self.trees:
-            if -tr * 2 <= tx - cam_x <= settings.VIEW_WIDTH + tr * 2 and -tr * 2 <= ty - cam_y <= settings.VIEW_HEIGHT + tr * 2:
-                sx, sy = tx - cam_x, ty - cam_y
-                pygame.draw.circle(self.view_surface, (16, 32, 20), (sx + 5, sy + 7), tr)
-                pygame.draw.circle(self.view_surface, settings.COLOR_TREE_CANOPY, (sx, sy), tr)
-                pygame.draw.circle(self.view_surface, settings.COLOR_TREE_TRUNK, (sx, sy), max(6, tr // 3))
-
-        for border in self.border_walls:
-            if border.colliderect(view):
-                pygame.draw.rect(self.view_surface, settings.COLOR_BORDER, border.move(-cam_x, -cam_y))
+        cx = settings.SCREEN_WIDTH // 2
+        y = settings.SCREEN_HEIGHT // 2 - 22 * len(lines)
+        for text, big in lines:
+            surf = (self.big_font if big else self.font).render(text, True, settings.COLOR_HUD_TEXT)
+            self.canvas.blit(surf, surf.get_rect(center=(cx, y)))
+            y += 50 if big else 34
 
     def draw(self) -> None:
         cam_x = int(round(self.cam_x))
         cam_y = int(round(self.cam_y))
 
-        self.draw_map()
+        self.view_surface.blit(
+            self.world_surface,
+            (0, 0),
+            area=pygame.Rect(cam_x, cam_y, settings.VIEW_WIDTH, settings.VIEW_HEIGHT),
+        )
 
-        for relic in self.relics:
-            pygame.draw.rect(self.view_surface, settings.COLOR_RELIC, relic.move(-cam_x, -cam_y), border_radius=5)
+        pulse = 0.85 + 0.15 * math.sin(self.anim_time * 6.0)
+
+        for node in self.trail:
+            pygame.draw.circle(self.view_surface, settings.COLOR_CORRUPT_TRAIL, (int(node.x) - cam_x, int(node.y) - cam_y), 9)
+
+        for trap in self.traps:
+            sx, sy = int(trap.x) - cam_x, int(trap.y) - cam_y
+            pygame.draw.circle(self.view_surface, settings.COLOR_CORRUPT_TRAP, (sx, sy), int(trap.radius * pulse), 3)
+            pygame.draw.circle(self.view_surface, (95, 15, 50), (sx, sy), 10)
+
+        for spike in self.spikes:
+            sr = spike.move(-cam_x, -cam_y)
+            pygame.draw.rect(self.view_surface, settings.COLOR_CORRUPT_SPIKE, sr, border_radius=3)
+            pygame.draw.rect(self.view_surface, (255, 130, 155), sr, 2, border_radius=3)
+
+        for item in self.items:
+            ir = item.rect.move(-cam_x, -cam_y)
+            color = settings.COLOR_MEDKIT if item.kind == "medkit" else settings.COLOR_COLA
+            pygame.draw.rect(self.view_surface, (25, 28, 34), ir.move(3, 4), border_radius=4)
+            pygame.draw.rect(self.view_surface, color, ir, border_radius=4)
+            pygame.draw.rect(self.view_surface, (245, 245, 250), ir, 2, border_radius=4)
+
+        for gen in self.generators:
+            body = gen.rect.move(-cam_x, -cam_y)
+            if gen is self.near_generator and not gen.done:
+                pygame.draw.circle(self.view_surface, settings.COLOR_GEN_OFF, body.center, settings.GENERATOR_RANGE, 2)
+            pygame.draw.rect(self.view_surface, settings.COLOR_SHADOW, body.move(4, 5), border_radius=4)
+            pygame.draw.rect(self.view_surface, settings.COLOR_GEN_BODY, body, border_radius=4)
+            pygame.draw.rect(self.view_surface, (200, 205, 215), body, 2, border_radius=4)
+            light = settings.COLOR_GEN_DONE if gen.done else settings.COLOR_GEN_OFF
+            pygame.draw.rect(self.view_surface, light, body.inflate(-20, -20), border_radius=3)
+            if 0.0 < gen.progress < 1.0:
+                bar = pygame.Rect(body.left, body.top - 9, body.width, 5)
+                pygame.draw.rect(self.view_surface, (30, 34, 40), bar)
+                pygame.draw.rect(
+                    self.view_surface,
+                    settings.COLOR_GEN_DONE,
+                    (bar.x, bar.y, int(bar.width * gen.progress), bar.height),
+                )
 
         self.player.draw(self.view_surface, cam_x, cam_y)
         self.enemy.draw(self.view_surface, cam_x, cam_y)
@@ -399,24 +747,19 @@ class Game:
             self.canvas,
         )
 
-        hud_bar = pygame.Rect(0, 0, settings.SCREEN_WIDTH, 40)
-        pygame.draw.rect(self.canvas, settings.COLOR_HUD_BG, hud_bar)
-
-        hud = self.font.render(
-            f"HP: {self.player.hp}   Stamina: {int(self.player.stamina)}   "
-            f"Relics: {self.collected}   Wave: {self.wave}   "
-            f"Time: {int(self.time_left)}s   Score: {int(self.score)}   [F11 Fullscreen]",
-            True,
-            settings.COLOR_HUD_TEXT,
-        )
-        self.canvas.blit(hud, (14, 10))
+        self._draw_terror_vignette()
+        self._draw_hud()
 
         if self.game_over:
-            overlay = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA)
-            overlay.fill((0, 0, 0, 175))
-            self.canvas.blit(overlay, (0, 0))
-            msg = self.big_font.render(self.status_text, True, settings.COLOR_HUD_TEXT)
-            self.canvas.blit(msg, msg.get_rect(center=(settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2)))
+            lines = [
+                (self.status_text, True),
+                (f"Score: {int(self.score)}   Generators: {self.repaired}/{len(self.generators)}", False),
+                ("NEW RECORD!" if self.new_record else f"Best: {self.best_score}", False),
+                ("Press R to restart", False),
+            ]
+            self._draw_overlay(lines)
+        elif self.paused:
+            self._draw_overlay([("PAUSED", True), ("Press P or Esc to continue", False)])
 
         self._present_canvas()
 

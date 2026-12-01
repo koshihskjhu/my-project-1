@@ -4,16 +4,21 @@ import settings
 
 class Player:
     def __init__(self, x: int, y: int):
-        self.rect = pygame.Rect(x, y, 36, 36)
+        size = settings.PLAYER_SIZE
+        self.rect = pygame.Rect(x, y, size, size)
         self.pos_x = float(x)
         self.pos_y = float(y)
         self.stamina = float(settings.PLAYER_MAX_STAMINA)
-        self.hp = int(settings.PLAYER_MAX_HP)
+        self.exhausted = False
+        self.sprinting = False
+        self.hp = float(settings.PLAYER_MAX_HP)
         self.invuln_timer = 0.0
+        self.aim_dx = 1.0
+        self.aim_dy = 0.0
 
     def take_damage(self, amount: int) -> None:
-        if self.invuln_timer <= 0:
-            self.hp = max(0, self.hp - amount)
+        if self.invuln_timer <= 0.0:
+            self.hp = max(0.0, self.hp - amount)
             self.invuln_timer = settings.PLAYER_INVULN_TIME
 
     def _move_axis(self, amount: float, axis: str, walls: list[pygame.Rect]) -> None:
@@ -40,33 +45,49 @@ class Player:
                         self.rect.top = wall.bottom
                     self.pos_y = float(self.rect.y)
 
-    def update(self, dt: float, keys, walls: list[pygame.Rect]) -> None:
-        if self.invuln_timer > 0:
+    def update(self, dt: float, keys, walls: list[pygame.Rect], speed_mult: float = 1.0) -> None:
+        if self.invuln_timer > 0.0:
             self.invuln_timer = max(0.0, self.invuln_timer - dt)
 
         dx = (keys[pygame.K_d] or keys[pygame.K_RIGHT]) - (keys[pygame.K_a] or keys[pygame.K_LEFT])
         dy = (keys[pygame.K_s] or keys[pygame.K_DOWN]) - (keys[pygame.K_w] or keys[pygame.K_UP])
 
         length = (dx * dx + dy * dy) ** 0.5
-        if length > 0:
+        if length > 0.0:
             dx /= length
             dy /= length
+            self.aim_dx = dx
+            self.aim_dy = dy
 
-        is_moving = length > 0
+        is_moving = length > 0.0
         wants_sprint = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
-        sprinting = is_moving and wants_sprint and self.stamina > 0
+        self.sprinting = is_moving and wants_sprint and not self.exhausted and self.stamina > 0.0
 
-        speed = settings.PLAYER_SPRINT_SPEED if sprinting else settings.PLAYER_SPEED
+        speed = (settings.PLAYER_SPRINT_SPEED if self.sprinting else settings.PLAYER_SPEED) * speed_mult
         self._move_axis(dx * speed * 60.0 * dt, "x", walls)
         self._move_axis(dy * speed * 60.0 * dt, "y", walls)
 
-        if sprinting:
+        if self.sprinting:
             self.stamina = max(0.0, self.stamina - settings.STAMINA_DRAIN * dt)
+            if self.stamina <= 0.0:
+                self.exhausted = True
         else:
             self.stamina = min(float(settings.PLAYER_MAX_STAMINA), self.stamina + settings.STAMINA_REGEN * dt)
+            if self.exhausted and self.stamina >= settings.STAMINA_RECOVER_THRESHOLD:
+                self.exhausted = False
 
     def draw(self, screen: pygame.Surface, cam_x: int = 0, cam_y: int = 0) -> None:
         draw_rect = self.rect.move(-cam_x, -cam_y)
-        color = (160, 240, 180) if self.invuln_timer > 0 else settings.COLOR_PLAYER
-        pygame.draw.rect(screen, color, draw_rect)
-        pygame.draw.rect(screen, (25, 110, 55), draw_rect, 2)
+        blink = self.invuln_timer > 0.0 and int(self.invuln_timer * 16) % 2 == 0
+        body_color = (180, 248, 202) if blink else settings.COLOR_PLAYER
+
+        # Мягкая тень и корпус выжившего
+        pygame.draw.rect(screen, settings.COLOR_SHADOW, draw_rect.move(3, 4), border_radius=6)
+        pygame.draw.rect(screen, body_color, draw_rect, border_radius=6)
+        pygame.draw.rect(screen, settings.COLOR_PLAYER_OUTLINE, draw_rect, 2, border_radius=6)
+
+        # Индикатор направления взгляда / движения
+        fx = int(round(draw_rect.centerx + self.aim_dx * 10))
+        fy = int(round(draw_rect.centery + self.aim_dy * 10))
+        pygame.draw.circle(screen, (240, 255, 245), (fx, fy), 4)
+        pygame.draw.circle(screen, settings.COLOR_PLAYER_OUTLINE, (fx, fy), 4, 1)
