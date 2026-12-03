@@ -19,6 +19,10 @@ def main() -> int:
         Game().run()
     except Exception:
         traceback.print_exc()
+        try:
+            (SRC_DIR / "crash.log").write_text(traceback.format_exc(), encoding="utf-8")
+        except OSError:
+            pass
         exit_code = 1
         if sys.stdin is not None and sys.stdin.isatty():
             input("Press Enter to exit...")

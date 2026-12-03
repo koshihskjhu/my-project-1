@@ -4,8 +4,13 @@ import settings
 
 
 class Enemy:
-    def __init__(self, x: int, y: int, speed: float | None = None):
+    def __init__(self, x: int, y: int, speed: float | None = None, character_id: str = "johndoe"):
         size = settings.KILLER_SIZE
+        self.character_id = character_id
+        self.character = next(
+            (item for item in settings.KILLER_ROSTER if item["id"] == character_id),
+            settings.KILLER_ROSTER[0],
+        )
         self.rect = pygame.Rect(x, y, size, size)
         self.pos_x = float(x)
         self.pos_y = float(y)
@@ -15,24 +20,49 @@ class Enemy:
         self.dir_x = 0.0
         self.dir_y = 1.0
         self.spike_boosted = False
+        self._blocked_cache: dict[tuple[int, int], bool] = {}
+        self.stun_timer = 0.0
+        self.slow_timer = 0.0
+        self.helpless_timer = 0.0  # Helpless: нельзя использовать способности
+
+        # Высота и стамина (убийца сам следит за ней)
+        self.level = 0
+        self.climb_timer = 0.0
+        self.climb_block: pygame.Rect | None = None
+        self.stamina = float(settings.KILLER_MAX_STAMINA)
+        self.sprinting = False
+        self.chasing = False  # True, когда цель — игрок
+        self.target_sprinting = False  # цель сейчас бежит: только тогда убийца отвечает бегом
+        self._walls_sig: tuple[int, int] | None = None
+        self.ability1_cd = 0.0
+        self.ability2_cd = 0.0
+        self.ability1_timer = 0.0
+        self.ability2_timer = 0.0
 
     def _grid_size(self) -> tuple[int, int]:
         cell = settings.NAV_CELL_SIZE
         return settings.WORLD_WIDTH // cell, settings.WORLD_HEIGHT // cell
 
     def _is_cell_blocked(self, gx: int, gy: int, walls: list[pygame.Rect]) -> bool:
+        # Стены статичны, поэтому результат кэшируется (раньше каждый поиск пути
+        # заново проверял тысячи клеток против сотен стен).
+        key = (gx, gy)
+        cached = self._blocked_cache.get(key)
+        if cached is None:
+            cached = self._compute_cell_blocked(gx, gy, walls)
+            self._blocked_cache[key] = cached
+        return cached
+
+    def _compute_cell_blocked(self, gx: int, gy: int, walls: list[pygame.Rect]) -> bool:
         cell = settings.NAV_CELL_SIZE
-        test_rect = pygame.Rect(
-            gx * cell + 2,
-            gy * cell + 2,
-            max(10, self.rect.width - 4),
-            max(10, self.rect.height - 4),
-        )
+        size = self.rect.width
+        off = (cell - size) // 2
+        test_rect = pygame.Rect(gx * cell + off, gy * cell + off, size, size)  # убийца стоит по центру клетки
         if test_rect.left < 0 or test_rect.right > settings.WORLD_WIDTH:
             return True
         if test_rect.top < 0 or test_rect.bottom > settings.WORLD_HEIGHT:
             return True
-        return any(test_rect.colliderect(w) for w in walls)
+        return test_rect.collidelist(walls) != -1
 
     def _has_clear_line(self, target: pygame.Rect, walls: list[pygame.Rect]) -> bool:
         start = self.rect.center
@@ -49,6 +79,10 @@ class Enemy:
         goal: tuple[int, int],
         walls: list[pygame.Rect],
     ) -> list[tuple[int, int]]:
+        sig = (id(walls), len(walls))
+        if sig != self._walls_sig:
+            self._walls_sig = sig
+            self._blocked_cache.clear()
         cols, rows = self._grid_size()
         if not (0 <= start[0] < cols and 0 <= start[1] < rows):
             return []
@@ -129,9 +163,87 @@ class Enemy:
                         self.rect.top = wall.bottom
                     self.pos_y = float(self.rect.y)
 
+    def set_center(self, cx: float, cy: float) -> None:
+        self.rect.center = (int(cx), int(cy))
+        self.pos_x = float(self.rect.x)
+        self.pos_y = float(self.rect.y)
+        self._path.clear()
+
+    def on_fall(self) -> None:
+        pass  # убийца при падении не замедляется
+
+    def _update_stamina(self, dt: float, target_dist: float) -> float:
+        """Убийца сам решает, когда бежать: только в погоне за бегущим выжившим, на средней дистанции и пока хватает
+        стамины. Бросает бег заранее (запас), чтобы не уйти в ноль, и отдыхает, когда не гонится."""
+        if self.sprinting:
+            keep = (
+                self.chasing
+                and self.target_sprinting
+                and self.stamina > settings.KILLER_STAMINA_RESERVE
+                and target_dist <= settings.KILLER_SPRINT_MAX_DIST
+            )
+            if not keep:
+                self.sprinting = False
+        elif (
+            self.chasing
+            and self.target_sprinting
+            and self.stamina >= settings.KILLER_SPRINT_START
+            and settings.KILLER_SPRINT_MIN_DIST <= target_dist <= settings.KILLER_SPRINT_MAX_DIST
+        ):
+            self.sprinting = True
+
+        if self.sprinting:
+            self.stamina = max(0.0, self.stamina - settings.KILLER_STAMINA_DRAIN * dt)
+            return settings.KILLER_SPRINT_MULT
+        self.stamina = min(settings.KILLER_MAX_STAMINA, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
+        return 1.0
+
+    def use_ability1(self) -> bool:
+        if self.ability1_cd > 0.0:
+            return False
+        self.ability1_cd = 16.0
+        self.ability1_timer = 3.0
+        return True
+
+    def use_ability2(self) -> bool:
+        if self.ability2_cd > 0.0:
+            return False
+        self.ability2_cd = 24.0
+        self.ability2_timer = 5.0
+        return True
+
+    def knockback(self, dx: float, dy: float, distance: float, walls: list[pygame.Rect]) -> None:
+        length = (dx * dx + dy * dy) ** 0.5
+        if length <= 0.0:
+            dx, dy, length = -self.dir_x, -self.dir_y, 1.0
+        ux, uy = dx / length, dy / length
+        moved = 0.0
+        while moved < distance:
+            step = min(8.0, distance - moved)
+            self._move_with_walls(ux * step, "x", walls)
+            self._move_with_walls(uy * step, "y", walls)
+            moved += step
+        self._path.clear()
+        self._repath_timer = 0.0
+
     def update(self, dt: float, target_rect: pygame.Rect, walls: list[pygame.Rect]) -> None:
+        self.ability1_cd = max(0.0, self.ability1_cd - dt)
+        self.ability2_cd = max(0.0, self.ability2_cd - dt)
+        self.ability1_timer = max(0.0, self.ability1_timer - dt)
+        self.ability2_timer = max(0.0, self.ability2_timer - dt)
+        self.slow_timer = max(0.0, self.slow_timer - dt)
+        self.helpless_timer = max(0.0, self.helpless_timer - dt)
+        if self.stun_timer > 0.0 or self.climb_timer > 0.0:  # оглушён или карабкается — не двигается
+            self.stun_timer = max(0.0, self.stun_timer - dt)
+            self.sprinting = False
+            self.stamina = min(settings.KILLER_MAX_STAMINA, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
+            return
         cell = settings.NAV_CELL_SIZE
-        if self._has_clear_line(target_rect, walls):
+        tdist = (
+            (target_rect.centerx - self.rect.centerx) ** 2 + (target_rect.centery - self.rect.centery) ** 2
+        ) ** 0.5
+        # На возвышенности препятствий нет — идёт напрямик
+        if self.level == 1 or self._has_clear_line(target_rect, walls):
             self._path.clear()
             self._repath_timer = 0.0
             dx = target_rect.centerx - self.rect.centerx
@@ -165,29 +277,99 @@ class Enemy:
                 dy = target_rect.centery - self.rect.centery
                 dist = (dx * dx + dy * dy) ** 0.5
 
+        sprint = self._update_stamina(dt, tdist)
         if dist > 0.0:
             self.dir_x = dx / dist
             self.dir_y = dy / dist
-            step = min(self.speed * 60.0 * dt, dist)
+            slow = settings.SLOWNESS_II_MULT if self.slow_timer > 0.0 else 1.0
+            step = min(self.speed * slow * sprint * 60.0 * dt, dist)
             self._move_with_walls(self.dir_x * step, "x", walls)
             self._move_with_walls(self.dir_y * step, "y", walls)
 
     def draw(self, screen: pygame.Surface, cam_x: int = 0, cam_y: int = 0) -> None:
-        draw_rect = self.rect.move(-cam_x, -cam_y)
-        pygame.draw.rect(screen, settings.COLOR_SHADOW, draw_rect.move(4, 5), border_radius=5)
+        base_rect = self.rect.move(-cam_x, -cam_y)
+        lift = settings.HEIGHT_LIFT if self.level == 1 else 0
+        depth_scale = 1.0 + max(0.0, base_rect.centery / 426.0) * settings.DEPTH_SCALE_RANGE
+        model_w = int(50 * settings.MODEL_SCALE * depth_scale)
+        model_h = int(64 * settings.MODEL_SCALE * depth_scale)
+        cx, bottom = base_rect.centerx, base_rect.bottom - lift
+        left, top = cx - model_w // 2, bottom - model_h
 
-        body_col = (238, 52, 68) if self.spike_boosted else settings.COLOR_KILLER
-        pygame.draw.rect(screen, body_col, draw_rect, border_radius=5)
-        pygame.draw.rect(screen, settings.COLOR_KILLER_OUTLINE, draw_rect, 2, border_radius=5)
+        pygame.draw.ellipse(screen, (18, 20, 26), (cx - model_w // 2, bottom - 5, model_w, 15))
+        pygame.draw.ellipse(screen, (74, 58, 68), (cx - model_w // 2 + 5, bottom - 3, model_w - 10, 8))
 
-        # Заражённая порча в нижней части и светящийся глаз Джона Доу
-        pygame.draw.rect(screen, (52, 14, 38), (draw_rect.left + 3, draw_rect.bottom - 10, draw_rect.width - 6, 7), border_radius=2)
-        eye_x = int(round(draw_rect.centerx + self.dir_x * 7))
-        eye_y = int(round(draw_rect.centery + self.dir_y * 7 - 3))
-        pygame.draw.circle(screen, (255, 224, 96), (eye_x, eye_y), 4)
-        pygame.draw.circle(screen, (140, 20, 20), (eye_x, eye_y), 4, 1)
+        body = self.character["body"]
+        outline = self.character["outline"]
+        accent = self.character["accent"]
+        if self.spike_boosted:
+            body = tuple(min(255, c + 28) for c in body)
 
-        # Деформированный шип-рука Джона Доу
-        claw_x = int(round(draw_rect.centerx - self.dir_y * 14 + self.dir_x * 8))
-        claw_y = int(round(draw_rect.centery + self.dir_x * 14 + self.dir_y * 8))
-        pygame.draw.circle(screen, settings.COLOR_CORRUPT_SPIKE, (claw_x, claw_y), 5)
+        leg_w = max(11, model_w // 5)
+        pygame.draw.rect(screen, tuple(max(0, c - 42) for c in body), (left + model_w // 2 - leg_w - 2, top + model_h * 58 // 100, leg_w, model_h * 34 // 100), border_radius=5)
+        pygame.draw.rect(screen, tuple(max(0, c - 42) for c in body), (cx + 2, top + model_h * 58 // 100, leg_w, model_h * 34 // 100), border_radius=5)
+        pygame.draw.rect(screen, outline, (left + model_w // 2 - leg_w - 2, top + model_h * 58 // 100, leg_w, model_h * 34 // 100), 2, border_radius=5)
+        pygame.draw.rect(screen, outline, (cx + 2, top + model_h * 58 // 100, leg_w, model_h * 34 // 100), 2, border_radius=5)
+
+        torso = pygame.Rect(left + model_w // 6, top + model_h * 29 // 100, model_w * 2 // 3, model_h * 47 // 100)
+        pygame.draw.rect(screen, body, torso, border_radius=8)
+        pygame.draw.rect(screen, outline, torso, 3, border_radius=8)
+        pygame.draw.rect(screen, tuple(min(255, c + 18) for c in body), (torso.left + 5, torso.top + 7, torso.width - 10, 6), border_radius=3)
+
+        # Деформированные руки и характерные атрибуты каждого убийцы.
+        arm_y = torso.centery
+        claw_len = model_w // 3
+        pygame.draw.line(screen, outline, (torso.left, arm_y), (torso.left - claw_len // 2, arm_y + claw_len // 2), 11)
+        pygame.draw.line(screen, body, (torso.left, arm_y), (torso.left - claw_len // 2, arm_y + claw_len // 2), 7)
+        right_hand = (torso.right + claw_len // 2, arm_y + claw_len // 2)
+        pygame.draw.line(screen, outline, (torso.right, arm_y), right_hand, 12)
+        pygame.draw.line(screen, accent, (torso.right, arm_y), right_hand, 7)
+
+        head_r = max(13, model_w // 4)
+        head_center = (cx, top + head_r)
+        pygame.draw.circle(screen, tuple(min(255, c + 18) for c in body), head_center, head_r)
+        pygame.draw.circle(screen, outline, head_center, head_r, 3)
+        eye_x = int(cx + self.dir_x * head_r // 2)
+        eye_y = int(head_center[1] + self.dir_y * 3)
+        pygame.draw.circle(screen, accent, (eye_x, eye_y), max(4, head_r // 3))
+        pygame.draw.circle(screen, (48, 12, 18), (eye_x, eye_y), max(4, head_r // 3), 2)
+
+        if self.character_id == "johndoe":
+            pygame.draw.rect(screen, (48, 14, 32), (torso.left + 5, torso.bottom - 20, torso.width - 10, 13), border_radius=4)
+            for i in range(3):
+                pygame.draw.polygon(screen, settings.COLOR_CORRUPT_SPIKE, (
+                    (right_hand[0] - 10 + i * 7, right_hand[1]),
+                    (right_hand[0] - 5 + i * 7, right_hand[1] - 18),
+                    (right_hand[0] + i * 7, right_hand[1]),
+                ))
+        elif self.character_id == "c00lkidd":
+            pygame.draw.circle(screen, accent, head_center, head_r // 2)
+            pygame.draw.rect(screen, accent, (torso.left + 7, torso.top + 8, torso.width - 14, 7), border_radius=3)
+        elif self.character_id == "1x1":
+            pygame.draw.rect(screen, accent, (torso.left + 5, torso.centery - 3, torso.width - 10, 6))
+            pygame.draw.polygon(screen, outline, ((cx, top - 8), (cx - 10, top + 12), (cx + 10, top + 12)))
+        elif self.character_id == "noli":
+            pygame.draw.circle(screen, accent, head_center, head_r - 3, 3)
+            pygame.draw.circle(screen, (54, 24, 84), head_center, 5)
+        elif self.character_id == "slasher":
+            pygame.draw.rect(screen, accent, (head_center[0] - head_r - 3, head_center[1] - 12, head_r * 2 + 6, 10), border_radius=4)
+            pygame.draw.rect(screen, outline, (torso.right - 8, torso.top + 5, 8, 34), border_radius=3)
+        elif self.character_id == "nosferatu":
+            pygame.draw.polygon(screen, accent, ((cx - head_r + 3, top + 7), (cx - head_r - 5, top - 7), (cx - 5, top + 5)))
+            pygame.draw.polygon(screen, accent, ((cx + head_r - 3, top + 7), (cx + head_r + 5, top - 7), (cx + 5, top + 5)))
+        elif self.character_id == "guest666":
+            pygame.draw.polygon(screen, accent, ((cx - 16, top), (cx - 24, top - 16), (cx - 7, top - 5)))
+            pygame.draw.polygon(screen, accent, ((cx + 16, top), (cx + 24, top - 16), (cx + 7, top - 5)))
+        elif self.character_id == "azure":
+            pygame.draw.polygon(screen, accent, (
+                (torso.left - 8, torso.top),
+                (torso.left - 22, torso.top - 20),
+                (torso.left - 3, torso.top - 5),
+            ))
+
+        if self.stun_timer > 0.0:
+            pygame.draw.ellipse(screen, (255, 230, 90), (cx - model_w // 2 - 12, top - 14, model_w + 24, model_h + 28), 3)
+
+        bar = pygame.Rect(left, top - 10, model_w, 5)
+        pygame.draw.rect(screen, (30, 34, 40), bar)
+        ratio = max(0.0, min(1.0, self.stamina / settings.KILLER_MAX_STAMINA))
+        pygame.draw.rect(screen, (255, 190, 70) if self.sprinting else (150, 160, 175), (bar.x, bar.y, int(bar.width * ratio), bar.height))
