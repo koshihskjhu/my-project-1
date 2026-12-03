@@ -1,4 +1,4 @@
-import heapq
+﻿import heapq
 import pygame
 import settings
 
