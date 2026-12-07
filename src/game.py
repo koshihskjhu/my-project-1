@@ -1,11 +1,13 @@
-﻿import json
+import json
 import math
 import random
+from collections import defaultdict
 from dataclasses import dataclass
 
 import pygame
 import settings
 from enemy import Enemy
+from music_layers import KillerMusic
 from player import Player
 
 
@@ -71,24 +73,21 @@ class DifficultyProfile:
 
 
 @dataclass
-class BotSurvivor:
+class SurvivorBot:
     player: Player
-    character_id: str
-    hp: float
-    repair_target: GeneratorNode | None = None
-    invuln_timer: float = 0.0
-    dead: bool = False
+    target: GeneratorNode | None = None
+    path: list[tuple[int, int]] | None = None
+    repath_timer: float = 0.0
+    corrupt_timer: float = 0.0
 
 
 class Game:
     def __init__(self):
         pygame.init()
+        self.music = KillerMusic()
         pygame.display.set_caption(settings.GAME_TITLE)
 
         self.view_surface = pygame.Surface((settings.VIEW_WIDTH, settings.VIEW_HEIGHT))
-        self.fog_surface = pygame.Surface((settings.VIEW_WIDTH, settings.VIEW_HEIGHT), pygame.SRCALPHA)
-        self.explored_mask = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT), pygame.SRCALPHA)
-        self.vision_cutout = pygame.Surface((settings.VIEW_WIDTH, settings.VIEW_HEIGHT), pygame.SRCALPHA)
         self.canvas = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT))
         self.vignette_surface = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA)
         self.overlay_surface = pygame.Surface((settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -100,14 +99,17 @@ class Game:
         self.font = pygame.font.SysFont(None, 26)
         self.small_font = pygame.font.SysFont(None, 20)
         self.big_font = pygame.font.SysFont(None, 44)
+        self.menu_survivor_prev = pygame.Rect(60, 270, 42, 52)
+        self.menu_survivor_next = pygame.Rect(402, 270, 42, 52)
+        self.menu_killer_prev = pygame.Rect(516, 270, 42, 52)
+        self.menu_killer_next = pygame.Rect(858, 270, 42, 52)
+        self.menu_start_button = pygame.Rect(settings.SCREEN_WIDTH // 2 - 150, 555, 300, 54)
         self.running = True
         self.no_walls: list[pygame.Rect] = []  # на высоте стен нет
         self.difficulty = "NORMAL"
-        self.survivor_index = 0
-        self.killer_index = 0
-        self.map_index = 0
-        self.bot_count = 3
-        self.mode = "CLASSIC"
+        self.selected_survivor = "guest"
+        self.selected_killer = random.choice(settings.KILLER_ROSTER)["id"]
+        self.menu_focus = "survivor"
         self.menu_open = True
         self.score_combo = 1.0
         self.combo_timer = 0.0
@@ -260,18 +262,6 @@ class Game:
             pygame.draw.rect(surf, shadow, rect.move(*offset))
             pygame.draw.rect(surf, fill, rect)
             pygame.draw.rect(surf, trim, rect, trim_w)
-            if kind in CLIMB_KINDS:
-                top_y = rect.top
-                pygame.draw.polygon(
-                    surf,
-                    tuple(min(255, c + 18) for c in fill),
-                    (
-                        (rect.left, top_y),
-                        (rect.left + 11, top_y - 7),
-                        (rect.right + 11, top_y - 7),
-                        (rect.right, top_y),
-                    ),
-                )
             if kind in CLIMB_KINDS and rect.height > 30:  # обрыв и «верхняя площадка» возвышенности
                 face = tuple(int(c * 0.70) for c in fill)
                 pygame.draw.rect(surf, face, (rect.left, rect.bottom - 14, rect.width, 14))
@@ -583,7 +573,7 @@ class Game:
             p.climb_timer = settings.CLIMB_TIME
 
     def _update_killer_climb(self) -> None:
-        e, p = self.enemy, self.player
+        e, p = self.enemy, self.killer_focus
         if e.level != 0 or e.climb_timer > 0.0 or e.stun_timer > 0.0:
             return
         if p.level == 1 and self.chase_memory > 0.0 and self._block_at(*p.rect.center) is not None:
@@ -592,15 +582,9 @@ class Game:
                 e.climb_block = blk
                 e.climb_timer = settings.CLIMB_TIME
 
-    def _chase_target(self) -> pygame.Rect:
+    def _chase_target(self, survivor: Player | None = None) -> pygame.Rect:
         """Цель погони. Если игрок на возвышенности, убийца идёт к ближайшему краю, чтобы залезть."""
-        targets = [self.player]
-        targets.extend(bot.player for bot in self.bots if not bot.dead)
-        p = min(targets, key=lambda target: math.hypot(
-            target.rect.centerx - self.enemy.rect.centerx,
-            target.rect.centery - self.enemy.rect.centery,
-        ))
-        e = self.enemy
+        p, e = survivor or self.killer_focus, self.enemy
         if p.level == 1 and e.level == 0:
             blk = self._block_at(*p.rect.center)
             if blk is not None:
@@ -640,6 +624,7 @@ class Game:
             pass
 
     def _finish_round(self, text: str, won: bool = False) -> None:
+        self.music.stop()
         self.game_over = True
         self.won = won
         self.status_text = text
@@ -664,30 +649,6 @@ class Game:
         smooth = min(1.0, dt * 10.0)
         self.cam_x += (target_x - self.cam_x) * smooth
         self.cam_y += (target_y - self.cam_y) * smooth
-
-    def _reset_fog(self) -> None:
-        self.explored_mask.fill((0, 0, 0, settings.UNEXPLORED_ALPHA))
-
-    def _update_fog(self) -> None:
-        px, py = self.player.rect.center
-        radius = settings.VISION_RADIUS
-        cam_x = int(round(self.cam_x))
-        cam_y = int(round(self.cam_y))
-
-        pygame.draw.circle(self.explored_mask, (0, 0, 0, settings.EXPLORED_ALPHA), (px, py), radius)
-
-        self.fog_surface.fill((0, 0, 0, 0))
-        self.fog_surface.blit(
-            self.explored_mask,
-            (0, 0),
-            area=pygame.Rect(cam_x, cam_y, settings.VIEW_WIDTH, settings.VIEW_HEIGHT),
-        )
-
-        screen_px = px - cam_x
-        screen_py = py - cam_y
-        self.vision_cutout.fill((0, 0, 0, 0))
-        pygame.draw.circle(self.vision_cutout, (255, 255, 255, 255), (screen_px, screen_py), radius)
-        self.fog_surface.blit(self.vision_cutout, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
 
     def _create_window(self, win_w: int, win_h: int) -> pygame.Surface:
         info = pygame.display.Info()
@@ -715,52 +676,53 @@ class Game:
         pygame.display.flip()
 
     def reset(self) -> None:
-        selected_map = settings.MAP_ROSTER[self.map_index]
-        settings.COLOR_GRASS = selected_map["grass"]
-        settings.COLOR_GRASS_ALT = selected_map["alt"]
-        self.world_surface = self._render_world_surface()
+        self.music.stop()
         spawn = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
         half = settings.PLAYER_SIZE // 2
-        survivor = settings.SURVIVOR_ROSTER[self.survivor_index]
-        self.player = Player(spawn[0] - half, spawn[1] - half, survivor["id"])
+        self.player = Player(spawn[0] - half, spawn[1] - half, character_id=self.selected_survivor)
         profile = settings.DIFFICULTIES
         profile_data = profile[self.difficulty]
-        character_hp = float(survivor["hp"])
-        if survivor["id"] == "guest":
-            character_hp = float(profile_data["player_hp"])
-        self.player.hp = character_hp
-        self.player.max_hp_override = character_hp
-
-        self.bots: list[BotSurvivor] = []
-        bot_roster = [item for item in settings.SURVIVOR_ROSTER if item["id"] != survivor["id"]]
-        for index in range(self.bot_count):
-            if index >= len(self.survivor_spawns):
-                break
-            pt = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
-            bot_character = bot_roster[index % len(bot_roster)]
-            bot_player = Player(pt[0] - half, pt[1] - half, bot_character["id"])
-            bot_player.max_hp_override = bot_character["hp"]
-            bot_player.hp = bot_character["hp"]
-            self.bots.append(BotSurvivor(bot_player, bot_character["id"], bot_character["hp"]))
+        self.player.hp = float(profile_data["player_hp"])
+        self.player.max_hp_override = float(profile_data["player_hp"])
         self.trap_max = int(profile_data["trap_max"])
 
         far = max(self.killer_spawns, key=lambda p: (p[0] - spawn[0]) ** 2 + (p[1] - spawn[1]) ** 2)
         far = self._free_point(far, settings.KILLER_SIZE)
         khalf = settings.KILLER_SIZE // 2
-        killer = settings.KILLER_ROSTER[self.killer_index]
         self.enemy = Enemy(
             far[0] - khalf,
             far[1] - khalf,
             speed=float(profile_data["killer_speed"]),
-            character_id=killer["id"],
+            character_id=self.selected_killer,
         )
         self.base_killer_speed = self.enemy.speed
+        self.killer_focus: Player = self.player
+        self.bots: list[SurvivorBot] = []
+        occupied = [self.player.rect, self.enemy.rect]
+        for _ in range(settings.SURVIVOR_BOT_COUNT):
+            spawn_point = None
+            for _attempt in range(40):
+                candidate = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
+                candidate_rect = pygame.Rect(0, 0, settings.PLAYER_SIZE, settings.PLAYER_SIZE)
+                candidate_rect.center = candidate
+                if all(not candidate_rect.inflate(12, 12).colliderect(other) for other in occupied):
+                    spawn_point = candidate
+                    break
+            if spawn_point is None:
+                spawn_point = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
+            bot_player = Player(
+                spawn_point[0] - half,
+                spawn_point[1] - half,
+                character_id=random.choice(settings.SURVIVOR_ROSTER)["id"],
+            )
+            bot_player.hp = float(profile_data["player_hp"])
+            bot_player.max_hp_override = float(profile_data["player_hp"])
+            self.bots.append(SurvivorBot(player=bot_player, path=[]))
+            occupied.append(bot_player.rect)
 
         chosen_spots = random.sample(self.generator_spots, settings.GENERATOR_COUNT)
         self.generators: list[GeneratorNode] = []
         gsize = settings.GENERATOR_SIZE
-        if self.mode == "LMS":
-            chosen_spots = []
         for raw_pt in chosen_spots:
             pt = self._free_point(raw_pt, gsize)
             r = pygame.Rect(0, 0, gsize, gsize)
@@ -793,6 +755,7 @@ class Game:
         self.error_timer = 0.0
         self.error_cd = settings.KILLER_ERROR_FIRST
         self.chase_memory = 0.0
+        self.bot_repairing = False
         self.patrol_gen: GeneratorNode | None = None
         self.killer_target: pygame.Rect = self.player.rect
 
@@ -809,7 +772,7 @@ class Game:
 
         self.repaired = 0
         self.score = 0.0
-        self.time_left = 90.0 if self.mode == "LMS" else float(profile_data["round_time"])
+        self.time_left = float(profile_data["round_time"])
         self.game_over = False
         self.won = False
         self.new_record = False
@@ -824,8 +787,6 @@ class Game:
             0.0,
             min(self.player.rect.centery - settings.VIEW_HEIGHT / 2.0, float(settings.WORLD_HEIGHT - settings.VIEW_HEIGHT)),
         )
-        self._reset_fog()
-        self._update_fog()
 
     def handle_events(self) -> None:
         for event in pygame.event.get():
@@ -836,35 +797,44 @@ class Game:
                     (max(640, event.w), max(480, event.h)),
                     pygame.RESIZABLE,
                 )
+            elif self.menu_open:
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_F11:
+                        self._toggle_fullscreen()
+                    elif event.key == pygame.K_TAB:
+                        self.menu_focus = "killer" if self.menu_focus == "survivor" else "survivor"
+                    elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                        self._change_menu_selection(-1 if event.key == pygame.K_LEFT else 1)
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        self.menu_open = False
+                        self.reset()
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    pos = self._mouse_canvas_position(event.pos)
+                    if self.menu_start_button.collidepoint(pos):
+                        self.menu_open = False
+                        self.reset()
+                    elif self.menu_survivor_prev.collidepoint(pos):
+                        self.menu_focus = "survivor"
+                        self._change_menu_selection(-1)
+                    elif self.menu_survivor_next.collidepoint(pos):
+                        self.menu_focus = "survivor"
+                        self._change_menu_selection(1)
+                    elif self.menu_killer_prev.collidepoint(pos):
+                        self.menu_focus = "killer"
+                        self._change_menu_selection(-1)
+                    elif self.menu_killer_next.collidepoint(pos):
+                        self.menu_focus = "killer"
+                        self._change_menu_selection(1)
             elif event.type == pygame.WINDOWFOCUSLOST:
                 if not self.game_over:
                     self.paused = True
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_F11:
                     self._toggle_fullscreen()
-                elif self.menu_open:
-                    if event.key == pygame.K_RETURN:
-                        self.menu_open = False
-                        self.reset()
-                    elif event.key == pygame.K_LEFT:
-                        self.survivor_index = (self.survivor_index - 1) % len(settings.SURVIVOR_ROSTER)
-                    elif event.key == pygame.K_RIGHT:
-                        self.survivor_index = (self.survivor_index + 1) % len(settings.SURVIVOR_ROSTER)
-                    elif event.key == pygame.K_UP:
-                        self.killer_index = (self.killer_index - 1) % len(settings.KILLER_ROSTER)
-                    elif event.key == pygame.K_DOWN:
-                        self.killer_index = (self.killer_index + 1) % len(settings.KILLER_ROSTER)
-                    elif event.key == pygame.K_l:
-                        self.mode = "LMS" if self.mode == "CLASSIC" else "CLASSIC"
-                    elif event.key == pygame.K_b:
-                        self.bot_count = 0 if self.bot_count >= 4 else self.bot_count + 1
-                    elif event.key == pygame.K_LEFTBRACKET:
-                        self.map_index = (self.map_index - 1) % len(settings.MAP_ROSTER)
-                    elif event.key == pygame.K_RIGHTBRACKET:
-                        self.map_index = (self.map_index + 1) % len(settings.MAP_ROSTER)
                 elif event.key in (pygame.K_p, pygame.K_ESCAPE) and not self.game_over:
                     self.paused = not self.paused
                 elif event.key == pygame.K_r and self.game_over:
+                    self.selected_killer = random.choice(settings.KILLER_ROSTER)["id"]
                     self.reset()
                 elif not self.game_over and not self.paused:
                     if event.key == pygame.K_1:
@@ -876,23 +846,104 @@ class Game:
                     elif event.key == pygame.K_3:
                         self.difficulty = "HARD"
                         self.reset()
-                    elif event.key == pygame.K_g:
-                        self.survivor_index = (self.survivor_index + 1) % len(settings.SURVIVOR_ROSTER)
-                        self.reset()
-                    elif event.key == pygame.K_h:
-                        self.killer_index = (self.killer_index + 1) % len(settings.KILLER_ROSTER)
-                        self.reset()
                     elif event.key == pygame.K_q:
-                        self.player.use_ability1()
+                        self.player.start_block()
                     elif event.key == pygame.K_f:
-                        self.player.use_ability2()
+                        self.player.start_charge()
                     elif event.key == pygame.K_SPACE:
                         self._try_punch()
                     elif event.key == pygame.K_c:
                         self._player_climb_or_drop()
 
-    def _knock_killer(self, distance: float) -> None:
-        e, p = self.enemy.rect, self.player.rect
+    def _change_menu_selection(self, step: int) -> None:
+        roster = settings.SURVIVOR_ROSTER if self.menu_focus == "survivor" else settings.KILLER_ROSTER
+        selected = self.selected_survivor if self.menu_focus == "survivor" else self.selected_killer
+        index = next((i for i, character in enumerate(roster) if character["id"] == selected), 0)
+        selected = roster[(index + step) % len(roster)]["id"]
+        if self.menu_focus == "survivor":
+            self.selected_survivor = selected
+        else:
+            self.selected_killer = selected
+
+    def _mouse_canvas_position(self, pos: tuple[int, int]) -> tuple[int, int]:
+        win_w, win_h = self.screen.get_size()
+        scale = min(win_w / settings.SCREEN_WIDTH, win_h / settings.SCREEN_HEIGHT)
+        scaled_w = settings.SCREEN_WIDTH * scale
+        scaled_h = settings.SCREEN_HEIGHT * scale
+        offset_x = (win_w - scaled_w) / 2
+        offset_y = (win_h - scaled_h) / 2
+        return int((pos[0] - offset_x) / scale), int((pos[1] - offset_y) / scale)
+
+    def _draw_menu_choice(self, item: dict, panel: pygame.Rect, role: str, selected: bool) -> None:
+        accent = (92, 224, 180) if role == "SURVIVOR" else (248, 92, 108)
+        border = accent if selected else (66, 75, 92)
+        pygame.draw.rect(self.canvas, (18, 23, 34), panel, border_radius=14)
+        pygame.draw.rect(self.canvas, border, panel, 2, border_radius=14)
+        title = self.font.render(role, True, accent)
+        self.canvas.blit(title, title.get_rect(center=(panel.centerx, panel.top + 28)))
+
+        model_center = (panel.centerx, panel.top + 175)
+        if role == "SURVIVOR":
+            preview = Player(0, 0, character_id=item["id"])
+        else:
+            preview = Enemy(0, 0, character_id=item["id"])
+        preview.set_center(*model_center)
+        preview.draw(self.canvas)
+
+        name = self.font.render(item["name"], True, settings.COLOR_HUD_TEXT)
+        self.canvas.blit(name, name.get_rect(center=(panel.centerx, panel.top + 278)))
+        subtitle = self.small_font.render(item["role"], True, settings.COLOR_HUD_MUTED)
+        self.canvas.blit(subtitle, subtitle.get_rect(center=(panel.centerx, panel.top + 305)))
+
+        ability1 = self.small_font.render(f"ABILITY 1  {item['ability1']}", True, settings.COLOR_HUD_TEXT)
+        ability2 = self.small_font.render(f"ABILITY 2  {item['ability2']}", True, settings.COLOR_HUD_TEXT)
+        self.canvas.blit(ability1, ability1.get_rect(center=(panel.centerx, panel.top + 340)))
+        self.canvas.blit(ability2, ability2.get_rect(center=(panel.centerx, panel.top + 365)))
+
+    def _draw_main_menu(self) -> None:
+        self.canvas.fill((9, 12, 20))
+        pygame.draw.circle(self.canvas, (19, 30, 42), (settings.SCREEN_WIDTH // 2, 220), 330)
+        pygame.draw.circle(self.canvas, (14, 20, 30), (settings.SCREEN_WIDTH // 2, 220), 250)
+
+        title = self.big_font.render("CHOOSE YOUR CHARACTERS", True, settings.COLOR_HUD_TEXT)
+        self.canvas.blit(title, title.get_rect(center=(settings.SCREEN_WIDTH // 2, 48)))
+        hint = self.small_font.render("LEFT / RIGHT to choose  |  TAB to switch  |  ENTER to start", True, settings.COLOR_HUD_MUTED)
+        self.canvas.blit(hint, hint.get_rect(center=(settings.SCREEN_WIDTH // 2, 84)))
+
+        survivor = next(item for item in settings.SURVIVOR_ROSTER if item["id"] == self.selected_survivor)
+        killer = next(item for item in settings.KILLER_ROSTER if item["id"] == self.selected_killer)
+        survivor_panel = pygame.Rect(42, 120, 420, 410)
+        killer_panel = pygame.Rect(498, 120, 420, 410)
+        self._draw_menu_choice(survivor, survivor_panel, "SURVIVOR", self.menu_focus == "survivor")
+        self._draw_menu_choice(killer, killer_panel, "KILLER", self.menu_focus == "killer")
+
+        for rect, label, focus in (
+            (self.menu_survivor_prev, "<", "survivor"),
+            (self.menu_survivor_next, ">", "survivor"),
+            (self.menu_killer_prev, "<", "killer"),
+            (self.menu_killer_next, ">", "killer"),
+        ):
+            is_focused = self.menu_focus == focus
+            pygame.draw.rect(self.canvas, (36, 48, 62) if is_focused else (26, 31, 42), rect, border_radius=8)
+            pygame.draw.rect(self.canvas, (92, 224, 180) if focus == "survivor" else (248, 92, 108), rect, 1, border_radius=8)
+            text = self.font.render(label, True, settings.COLOR_HUD_TEXT)
+            self.canvas.blit(text, text.get_rect(center=rect.center))
+
+        for item, roster, rect in (
+            (survivor, settings.SURVIVOR_ROSTER, survivor_panel),
+            (killer, settings.KILLER_ROSTER, killer_panel),
+        ):
+            index = next(i for i, entry in enumerate(roster) if entry["id"] == item["id"])
+            count = self.small_font.render(f"{index + 1} / {len(roster)}", True, settings.COLOR_HUD_MUTED)
+            self.canvas.blit(count, count.get_rect(center=(rect.centerx, 510)))
+
+        pygame.draw.rect(self.canvas, (62, 176, 138), self.menu_start_button, border_radius=12)
+        pygame.draw.rect(self.canvas, (146, 242, 202), self.menu_start_button, 2, border_radius=12)
+        start = self.font.render("START GAME", True, (8, 24, 20))
+        self.canvas.blit(start, start.get_rect(center=self.menu_start_button.center))
+
+    def _knock_killer(self, distance: float, survivor: Player | None = None) -> None:
+        e, p = self.enemy.rect, (survivor or self.player).rect
         walls = self.base_walls if self.enemy.level == 0 else self.no_walls
         self.enemy.knockback(e.centerx - p.centerx, e.centery - p.centery, distance, walls)
 
@@ -917,25 +968,22 @@ class Game:
             self.score += settings.PUNCH_DAMAGE * settings.HIT_SCORE_PER_DAMAGE
 
     def _resolve_killer_contact(self) -> None:
-        p, e = self.player, self.enemy
-        if p.level == e.level and p.rect.colliderect(e.rect):
-            self._resolve_one_survivor_contact(p)
+        self._resolve_survivor_contact(self.player, is_player=True)
         for bot in self.bots:
-            bp = bot.player
-            if not bot.dead and bp.level == e.level and bp.rect.colliderect(e.rect) and bot.invuln_timer <= 0.0:
-                bp.take_damage(settings.PLAYER_HIT_DAMAGE)
-                bot.invuln_timer = settings.PLAYER_INVULN_TIME
-                if bp.hp <= 0.0:
-                    bot.dead = True
+            if bot.player.hp > 0.0:
+                self._resolve_survivor_contact(bot.player)
 
-    def _resolve_one_survivor_contact(self, p: Player) -> None:
+    def _resolve_survivor_contact(self, p: Player, is_player: bool = False) -> None:
         e = self.enemy
+        if p.level != e.level or not p.rect.colliderect(e.rect):
+            return
         if p.charging:  # Charge: 5 урона и отброс на 6–11 стадов
             frac = min(1.0, p.charge_elapsed / settings.CHARGE_DURATION)
             dist = settings.CHARGE_KB_MIN + (settings.CHARGE_KB_MAX - settings.CHARGE_KB_MIN) * frac
-            self._knock_killer(dist)
+            self._knock_killer(dist, p)
             p.end_charge()
-            self.score += settings.CHARGE_DAMAGE * settings.HIT_SCORE_PER_DAMAGE
+            if is_player:
+                self.score += settings.CHARGE_DAMAGE * settings.HIT_SCORE_PER_DAMAGE
             return
         if e.stun_timer > 0.0 or p.invuln_timer > 0.0:
             return
@@ -989,10 +1037,7 @@ class Game:
     def _apply_killer_speed(self) -> None:
         # Скорость убийцы = базовая; Speed I даётся только за попадание игрока в ловушку или под шипы
         self.enemy.spike_boosted = self.boost_timer > 0.0
-        speed_mult = settings.SPEED_I_MULT if self.boost_timer > 0.0 else 1.0
-        if self.enemy.ability2_timer > 0.0:
-            speed_mult *= 1.35
-        self.enemy.speed = self.base_killer_speed * speed_mult
+        self.enemy.speed = self.base_killer_speed * (settings.SPEED_I_MULT if self.boost_timer > 0.0 else 1.0)
 
     def _pick_patrol_generator(self) -> GeneratorNode | None:
         pending = [g for g in self.generators if not g.done and g is not self.patrol_gen]
@@ -1000,7 +1045,7 @@ class Game:
             pending = [g for g in self.generators if not g.done]
         return random.choice(pending) if pending else None
 
-    def _update_killer_target(self, dt: float, dist_to_player: float) -> None:
+    def _update_killer_target(self, dt: float) -> None:
         """Убийца больше не знает позицию игрока всегда: он патрулирует генераторы,
         замечает игрока вблизи, слышит ремонт и раз в 20 с использует 404 Error."""
         # 404 Error: на короткое время раскрывает позицию выжившего
@@ -1013,18 +1058,45 @@ class Game:
                 self.error_cd = settings.KILLER_ERROR_COOLDOWN
                 self.chase_memory = settings.KILLER_MEMORY_TIME
 
-        sees = dist_to_player <= settings.KILLER_SIGHT_RADIUS and self.enemy._has_clear_line(
-            self.player.rect, self.base_walls
+        survivors = [self.player] + [bot.player for bot in self.bots if bot.player.hp > 0.0]
+        visible = [
+            survivor for survivor in survivors
+            if math.hypot(
+                self.enemy.rect.centerx - survivor.rect.centerx,
+                self.enemy.rect.centery - survivor.rect.centery,
+            ) <= settings.KILLER_SIGHT_RADIUS
+            and self.enemy._has_clear_line(survivor.rect, self.base_walls)
+        ]
+        if visible:
+            self.killer_focus = min(
+                visible,
+                key=lambda survivor: math.hypot(
+                    self.enemy.rect.centerx - survivor.rect.centerx,
+                    self.enemy.rect.centery - survivor.rect.centery,
+                ),
+            )
+        else:
+            self.killer_focus = min(
+                survivors,
+                key=lambda survivor: math.hypot(
+                    self.enemy.rect.centerx - survivor.rect.centerx,
+                    self.enemy.rect.centery - survivor.rect.centery,
+                ),
+            )
+
+        dist_to_focus = math.hypot(
+            self.enemy.rect.centerx - self.killer_focus.rect.centerx,
+            self.enemy.rect.centery - self.killer_focus.rect.centery,
         )
-        hears = self.repairing is not None and dist_to_player <= settings.KILLER_HEARING_RADIUS
-        if sees or hears or self.error_timer > 0.0:
+        hears = (self.repairing is not None or self.bot_repairing) and dist_to_focus <= settings.KILLER_HEARING_RADIUS
+        if visible or hears or self.error_timer > 0.0:
             self.chase_memory = settings.KILLER_MEMORY_TIME
         else:
             self.chase_memory = max(0.0, self.chase_memory - dt)
 
         if self.chase_memory > 0.0:
             self.enemy.chasing = True
-            self.killer_target = self._chase_target()
+            self.killer_target = self._chase_target(self.killer_focus)
             return
 
         gen = self.patrol_gen
@@ -1032,42 +1104,118 @@ class Game:
             self.patrol_gen = gen = self._pick_patrol_generator()
         if gen is None:
             self.enemy.chasing = True
-            self.killer_target = self._chase_target()
+            self.killer_target = self._chase_target(self.killer_focus)
             return
         if math.hypot(self.enemy.rect.centerx - gen.rect.centerx, self.enemy.rect.centery - gen.rect.centery) < 70.0:
             self.patrol_gen = gen = self._pick_patrol_generator() or gen
         self.enemy.chasing = False
         self.killer_target = gen.rect
 
+    def _update_bots(self, dt: float) -> None:
+        self.bot_repairing = False
+        assignments: dict[int, int] = defaultdict(int)
+        for bot in self.bots:
+            if bot.player.hp > 0.0 and bot.target is not None and not bot.target.done:
+                assignments[id(bot.target)] += 1
+
+        cell = settings.NAV_CELL_SIZE
+        for bot in self.bots:
+            survivor = bot.player
+            if survivor.hp <= 0.0:
+                continue
+            if bot.target is None or bot.target.done:
+                available = [gen for gen in self.generators if not gen.done]
+                if not available:
+                    bot.target = None
+                    continue
+                bot.target = min(
+                    available,
+                    key=lambda gen: (
+                        assignments[id(gen)],
+                        gen.progress,
+                        math.hypot(
+                            survivor.rect.centerx - gen.rect.centerx,
+                            survivor.rect.centery - gen.rect.centery,
+                        ),
+                    ),
+                )
+                assignments[id(bot.target)] += 1
+                bot.path = []
+                bot.repath_timer = 0.0
+
+            generator = bot.target
+            if generator is None:
+                continue
+            dist_to_killer = math.hypot(
+                survivor.rect.centerx - self.enemy.rect.centerx,
+                survivor.rect.centery - self.enemy.rect.centery,
+            )
+            flee = dist_to_killer < 210.0
+            goal = generator.rect
+            if flee:
+                dx = survivor.rect.centerx - self.enemy.rect.centerx
+                dy = survivor.rect.centery - self.enemy.rect.centery
+                length = math.hypot(dx, dy) or 1.0
+                point = (
+                    int(max(60, min(settings.WORLD_WIDTH - 60, survivor.rect.centerx + dx / length * 260))),
+                    int(max(60, min(settings.WORLD_HEIGHT - 60, survivor.rect.centery + dy / length * 260))),
+                )
+                safe_point = self._free_point(point, settings.PLAYER_SIZE)
+                goal = pygame.Rect(0, 0, 6, 6)
+                goal.center = safe_point
+
+            bot.repath_timer -= dt
+            if bot.repath_timer <= 0.0:
+                bot.repath_timer = 0.45
+                start = (survivor.rect.centerx // cell, survivor.rect.centery // cell)
+                destination = (goal.centerx // cell, goal.centery // cell)
+                bot.path = self.enemy._find_path(start, destination, self.base_walls)
+
+            waypoint: tuple[int, int] | None = None
+            while bot.path:
+                next_cell = bot.path[0]
+                waypoint = (
+                    next_cell[0] * cell + (cell - survivor.rect.width) // 2 + survivor.rect.width // 2,
+                    next_cell[1] * cell + (cell - survivor.rect.height) // 2 + survivor.rect.height // 2,
+                )
+                if math.hypot(waypoint[0] - survivor.rect.centerx, waypoint[1] - survivor.rect.centery) < 7:
+                    bot.path.pop(0)
+                    waypoint = None
+                    continue
+                break
+            if waypoint is None:
+                waypoint = goal.center
+
+            move_x = waypoint[0] - survivor.rect.centerx
+            move_y = waypoint[1] - survivor.rect.centery
+            keys = defaultdict(bool)
+            keys[pygame.K_d] = move_x > 2
+            keys[pygame.K_a] = move_x < -2
+            keys[pygame.K_s] = move_y > 2
+            keys[pygame.K_w] = move_y < -2
+            keys[pygame.K_LSHIFT] = flee or dist_to_killer < 420.0
+            survivor.update(dt, keys, self.base_walls)
+
+            if not generator.done and not flee and survivor.level == 0 and math.hypot(
+                survivor.rect.centerx - generator.rect.centerx,
+                survivor.rect.centery - generator.rect.centery,
+            ) <= settings.GENERATOR_RANGE:
+                self.bot_repairing = True
+                generator.progress = min(1.0, generator.progress + dt / (settings.GENERATOR_REPAIR_TIME * 5))
+                if generator.done:
+                    self.repaired += 1
+
+            bot.corrupt_timer = max(0.0, bot.corrupt_timer - dt)
+            if bot.corrupt_timer > 0.0:
+                survivor.lose_hp(settings.CORRUPT_DOT_DPS * dt)
+
     def _update_john_doe(self, dt: float) -> None:
         ex, ey = float(self.enemy.rect.centerx), float(self.enemy.rect.centery)
-        targets = [self.player.rect]
-        targets.extend(bot.player.rect for bot in self.bots if not bot.dead)
-        target_rect = min(
-            targets,
-            key=lambda rect: math.hypot(rect.centerx - ex, rect.centery - ey),
-        )
-        px, py = float(target_rect.centerx), float(target_rect.centery)
+        px, py = float(self.player.rect.centerx), float(self.player.rect.centery)
         dist_to_player = ((px - ex) ** 2 + (py - ey) ** 2) ** 0.5
 
-        if self.enemy.character_id != "johndoe":
-            self.terror_level = max(0.0, min(1.0, 1.0 - dist_to_player / settings.TERROR_RADIUS))
-            self.in_chase = dist_to_player <= settings.CHASE_RADIUS
-            if dist_to_player < 220.0:
-                self.enemy.use_ability1()
-            if dist_to_player < 300.0:
-                self.enemy.use_ability2()
-            if self.enemy.ability1_timer > 0.0:
-                if self.enemy.character_id in ("1x1", "noli", "nosferatu"):
-                    self.player.slow_timer = max(self.player.slow_timer, 1.5)
-            if self.enemy.ability2_timer > 0.0:
-                if self.enemy.character_id in ("slasher", "c00lkidd", "guest666", "azure"):
-                    self.enemy.speed = max(self.enemy.speed, self.base_killer_speed * 1.35)
-            self.boost_timer = max(0.0, self.boost_timer - dt)
-            self._apply_killer_speed()
-            self._update_killer_target(dt, dist_to_player)
-            return
-
+        living_survivors = [self.player] + [bot.player for bot in self.bots if bot.player.hp > 0.0]
+        self.music.update(self.enemy.character_id, dist_to_player)
         self.terror_level = max(0.0, min(1.0, 1.0 - dist_to_player / settings.TERROR_RADIUS))
         self.in_chase = dist_to_player <= settings.CHASE_RADIUS
 
@@ -1106,30 +1254,47 @@ class Game:
                 self._spawn_spike_wall()
 
         for trap in self.traps[:]:
-            if self.player.level == 0 and ((px - trap.x) ** 2 + (py - trap.y) ** 2) ** 0.5 <= trap.radius + 14.0:
-                self.traps.remove(trap)
-                self.corrupt_timer = max(self.corrupt_timer, 4.0)
-                self.corrupt_slow_timer = max(self.corrupt_slow_timer, settings.CORRUPT_TRAP_SLOW_TIME)
-                # Ловушка выдаёт позицию выжившего и ускоряет убийцу
-                self.boost_timer = max(self.boost_timer, settings.KILLER_TRAP_SPEED_TIME)
-                self.chase_memory = settings.KILLER_MEMORY_TIME + 1.0
+            for survivor in living_survivors:
+                sx, sy = survivor.rect.center
+                if survivor.level == 0 and math.hypot(sx - trap.x, sy - trap.y) <= trap.radius + 14.0:
+                    self.traps.remove(trap)
+                    if survivor is self.player:
+                        self.corrupt_timer = max(self.corrupt_timer, 4.0)
+                        self.corrupt_slow_timer = max(
+                            self.corrupt_slow_timer,
+                            settings.CORRUPT_TRAP_SLOW_TIME,
+                        )
+                    else:
+                        bot = next(bot for bot in self.bots if bot.player is survivor)
+                        bot.corrupt_timer = max(bot.corrupt_timer, 4.0)
+                        survivor.slow_timer = max(survivor.slow_timer, settings.CORRUPT_TRAP_SLOW_TIME)
+                    self.boost_timer = max(self.boost_timer, settings.KILLER_TRAP_SPEED_TIME)
+                    self.chase_memory = settings.KILLER_MEMORY_TIME + 1.0
+                    break
 
         for node in self.trail:
-            if self.player.level == 0 and ((px - node.x) ** 2 + (py - node.y) ** 2) ** 0.5 <= 22.0:
-                self.corrupt_timer = max(self.corrupt_timer, 2.0)
+            for survivor in living_survivors:
+                sx, sy = survivor.rect.center
+                if survivor.level == 0 and math.hypot(sx - node.x, sy - node.y) <= 22.0:
+                    if survivor is self.player:
+                        self.corrupt_timer = max(self.corrupt_timer, 2.0)
+                    else:
+                        bot = next(bot for bot in self.bots if bot.player is survivor)
+                        bot.corrupt_timer = max(bot.corrupt_timer, 2.0)
 
         # Corrupt Energy: шипы наносят урон при касании
         self.spike_hit_cd = max(0.0, self.spike_hit_cd - dt)
-        if self.spikes and self.spike_hit_cd <= 0.0 and self.player.level == 0:
-            touch = self.player.rect.inflate(6, 6)
-            if touch.collidelist(self.spikes) != -1:
-                self.player.take_special_damage(settings.KILLER_SPIKE_DAMAGE)
-                self.spike_hit_cd = settings.KILLER_SPIKE_HIT_COOLDOWN
-                self.boost_timer = max(self.boost_timer, settings.KILLER_SPIKE_HIT_SPEED_TIME)
+        if self.spikes and self.spike_hit_cd <= 0.0:
+            for survivor in living_survivors:
+                if survivor.level == 0 and survivor.rect.inflate(6, 6).collidelist(self.spikes) != -1:
+                    survivor.take_special_damage(settings.KILLER_SPIKE_DAMAGE)
+                    self.spike_hit_cd = settings.KILLER_SPIKE_HIT_COOLDOWN
+                    self.boost_timer = max(self.boost_timer, settings.KILLER_SPIKE_HIT_SPEED_TIME)
+                    break
 
         self.boost_timer = max(0.0, self.boost_timer - dt)
         self._apply_killer_speed()
-        self._update_killer_target(dt, dist_to_player)
+        self._update_killer_target(dt)
 
         if self.corrupt_slow_timer > 0.0:
             self.corrupt_slow_timer = max(0.0, self.corrupt_slow_timer - dt)
@@ -1168,55 +1333,14 @@ class Game:
             self.score += settings.GENERATOR_SCORE * self.score_combo
             self.base_killer_speed = min(settings.KILLER_SPEED_MAX, self.base_killer_speed + settings.KILLER_SPEED_STEP)
 
-    def _update_bots(self, dt: float) -> None:
-        for bot in self.bots:
-            p = bot.player
-            if bot.dead:
-                continue
-            bot.invuln_timer = max(0.0, bot.invuln_timer - dt)
-            if p.hp <= 0.0:
-                bot.dead = True
-                continue
-
-            # Боты убегают от убийцы или идут ремонтировать ближайший незавершённый генератор.
-            ex, ey = self.enemy.rect.center
-            px, py = p.rect.center
-            distance = math.hypot(px - ex, py - ey)
-            if distance < 190.0:
-                tx, ty = px + (px - ex), py + (py - ey)
-                p.sprinting = True
-            else:
-                p.sprinting = False
-                pending = [g for g in self.generators if not g.done]
-                if pending:
-                    target = min(pending, key=lambda g: math.hypot(
-                        p.rect.centerx - g.rect.centerx,
-                        p.rect.centery - g.rect.centery,
-                    ))
-                    tx, ty = target.rect.center
-                    if math.hypot(px - tx, py - ty) <= settings.GENERATOR_RANGE:
-                        target.progress = min(1.0, target.progress + dt / settings.GENERATOR_REPAIR_TIME)
-                        if target.done:
-                            self.repaired += 1
-                else:
-                    tx, ty = px, py
-
-            dx, dy = tx - px, ty - py
-            length = math.hypot(dx, dy)
-            if length > 4.0:
-                dx, dy = dx / length, dy / length
-                p.aim_dx, p.aim_dy = dx, dy
-                speed = settings.PLAYER_SPRINT_SPEED if p.sprinting else settings.PLAYER_SPEED
-                p._move_axis(dx * speed * 60.0 * dt, "x", self.base_walls)
-                p._move_axis(dy * speed * 60.0 * dt, "y", self.base_walls)
-
-            if p.rect.colliderect(self.enemy.rect) and bot.invuln_timer <= 0.0:
-                p.take_damage(settings.PLAYER_HIT_DAMAGE)
-                bot.invuln_timer = settings.PLAYER_INVULN_TIME
-
     def update(self, dt: float) -> None:
-        if self.game_over or self.paused:
+        if self.menu_open or self.game_over:
+            self.music.stop()
             return
+        if self.paused:
+            self.music.pause()
+            return
+        self.music.resume()
 
         self.anim_time += dt
         if self.combo_timer > 0.0:
@@ -1234,8 +1358,8 @@ class Game:
 
         self.player.update(dt, keys, active_walls, speed_mult=speed_mult)
         self._update_height(self.player, dt)
-        self._update_bots(dt)
         self._update_items(dt)
+        self._update_bots(dt)
         self._update_john_doe(dt)
         self._update_killer_climb()
         # Шипы — препятствие для выжившего; убийце они не мешают (как в игре)
@@ -1244,38 +1368,24 @@ class Game:
         self.enemy.update(dt, self.killer_target, e_walls)
         self._update_height(self.enemy, dt)
         self._update_camera(dt)
-        self._update_fog()
 
         self.score += dt
         self.time_left = max(0.0, self.time_left - dt)
 
         self._update_repair(dt, keys)
 
-        if self.mode == "CLASSIC" and len(self.generators) > 0 and self.repaired >= len(self.generators):
+        if self.repaired >= len(self.generators):
             self._finish_round("SURVIVOR ESCAPED — ALL GENERATORS FIXED", won=True)
             return
 
         self._resolve_killer_contact()
 
         if self.player.hp <= 0.0:
-            if self.mode == "LMS":
-                living_bots = sum(1 for bot in self.bots if not bot.dead)
-                if living_bots == 0:
-                    self._finish_round(f"SLAIN BY {self.enemy.character['name']}")
-                    return
-                self.player.hp = float(getattr(self.player, "max_hp_override", 100.0))
-                spawn = self._free_point(random.choice(self.survivor_spawns), settings.PLAYER_SIZE)
-                self.player.set_center(*spawn)
-                self.status_text = "A SURVIVOR WAS ELIMINATED"
-            else:
-                self._finish_round(f"SLAIN BY {self.enemy.character['name']}")
-                return
+            self._finish_round(f"SLAIN BY {self.enemy.character['name'].upper()}")
+            return
 
         if self.time_left <= 0.0 and not self.game_over:
-            if self.mode == "LMS":
-                self._finish_round("LAST MAN STANDING — SURVIVORS WON", won=True)
-            else:
-                self._finish_round("TIME EXPIRED")
+            self._finish_round("TIME EXPIRED")
 
     def _draw_bar(self, x: int, y: int, w: int, h: int, ratio: float, color: tuple[int, int, int]) -> None:
         pygame.draw.rect(self.canvas, (36, 40, 48), (x, y, w, h), border_radius=2)
@@ -1321,10 +1431,12 @@ class Game:
         time_color = settings.COLOR_WARNING if self.time_left <= 20 else settings.COLOR_HUD_TEXT
         parts = [
             (f"HP {int(self.player.hp)}", settings.COLOR_HUD_TEXT),
-            (f"{self.player.character['name']} / {self.player.character['role']}", settings.COLOR_HUD_TEXT),
-            (f"KILLER {self.enemy.character['name']}", settings.COLOR_WARNING),
             (f"{self.difficulty}", settings.COLOR_HUD_MUTED),
             (f"GEN {self.repaired}/{len(self.generators)}", settings.COLOR_HUD_TEXT),
+            (
+                f"TEAM {1 + sum(bot.player.hp > 0.0 for bot in self.bots)}/{1 + settings.SURVIVOR_BOT_COUNT}",
+                settings.COLOR_HUD_MUTED,
+            ),
             (f"{int(self.time_left)}s", time_color),
             (f"SCORE {int(self.score)}", settings.COLOR_HUD_TEXT),
             (f"BEST {self.best_score}", settings.COLOR_HUD_MUTED),
@@ -1359,7 +1471,7 @@ class Game:
             x += surf.get_width() + 16
 
         hint = self.small_font.render(
-            f"WASD Move  Shift Sprint  E Repair  Q {self.player.character['ability1']}  F {self.player.character['ability2']}  Space Punch  C Climb  G/H Change  1/2/3 Difficulty",
+            "WASD: Move  Shift: Sprint  E: Repair  Q: Block  F: Charge  Space: Punch  C: Climb/Drop  1/2/3: Difficulty  P: Pause  F11: Fullscreen",
             True,
             settings.COLOR_HUD_MUTED,
         )
@@ -1398,8 +1510,8 @@ class Game:
     def _draw_abilities(self) -> None:
         p = self.player
         items = (
-            ("Q", p.character["ability1"].upper(), p.ability1_cd, 18.0),
-            ("F", p.character["ability2"].upper(), p.ability2_cd, 24.0),
+            ("Q", "BLOCK", p.block_cd, settings.BLOCK_COOLDOWN),
+            ("F", "CHARGE", p.charge_cd, settings.CHARGE_COOLDOWN),
             ("SPACE", "PUNCH", p.punch_cd, settings.PUNCH_COOLDOWN),
         )
         x, y = 10, settings.SCREEN_HEIGHT - 70
@@ -1450,63 +1562,12 @@ class Game:
             self.canvas.blit(surf, surf.get_rect(center=(cx, y)))
             y += 50 if big else 34
 
-    def _draw_menu(self) -> None:
-        self.canvas.fill((16, 22, 30))
-        title = self.big_font.render("FORSAKEN 2D", True, (244, 246, 250))
-        self.canvas.blit(title, title.get_rect(center=(settings.SCREEN_WIDTH // 2, 64)))
-        survivor = settings.SURVIVOR_ROSTER[self.survivor_index]
-        killer = settings.KILLER_ROSTER[self.killer_index]
-        map_data = settings.MAP_ROSTER[self.map_index]
-
-        sections = [
-            ("SURVIVOR", f"{survivor['name']} — {survivor['role']}", survivor["body"]),
-            ("KILLER", f"{killer['name']} — {killer['role']}", killer["body"]),
-            ("MODE", self.mode, settings.COLOR_GEN_OFF),
-            ("BOTS", str(self.bot_count), settings.COLOR_STAMINA),
-            ("MAP", map_data["name"], map_data["grass"]),
-        ]
-        y = 130
-        for label, value, color in sections:
-            pygame.draw.rect(self.canvas, (28, 36, 48), (180, y - 18, 600, 58), border_radius=10)
-            pygame.draw.rect(self.canvas, color, (194, y - 4, 18, 18), border_radius=4)
-            head = self.font.render(label, True, settings.COLOR_HUD_MUTED)
-            val = self.font.render(value, True, settings.COLOR_HUD_TEXT)
-            self.canvas.blit(head, (228, y - 10))
-            self.canvas.blit(val, (340, y - 10))
-            y += 82
-
-        # Большие 2.5D-превью в меню показывают объём, тени и силуэты выбранных классов.
-        pygame.draw.rect(self.canvas, (26, 34, 44), (30, 190, 140, 250), border_radius=14)
-        pygame.draw.rect(self.canvas, (26, 34, 44), (790, 190, 140, 250), border_radius=14)
-        preview_survivor = Player(0, 0, survivor["id"])
-        preview_survivor.rect.center = (100, 330)
-        preview_survivor.pos_x = 82.0
-        preview_survivor.pos_y = 312.0
-        preview_survivor.draw(self.canvas)
-
-        preview_killer = Enemy(0, 0, character_id=killer["id"])
-        preview_killer.rect.center = (860, 330)
-        preview_killer.pos_x = 842.0
-        preview_killer.pos_y = 312.0
-        preview_killer.draw(self.canvas)
-
-        survivor_label = self.small_font.render("SURVIVOR", True, settings.COLOR_HUD_MUTED)
-        killer_label = self.small_font.render("KILLER", True, settings.COLOR_HUD_MUTED)
-        self.canvas.blit(survivor_label, survivor_label.get_rect(center=(100, 435)))
-        self.canvas.blit(killer_label, killer_label.get_rect(center=(860, 435)))
-
-        hint = self.small_font.render(
-            "Left/Right: Survivor   Up/Down: Killer   [/]: Map   L: LMS/Classic   B: Bots   Enter: Start",
-            True,
-            settings.COLOR_HUD_MUTED,
-        )
-        self.canvas.blit(hint, hint.get_rect(center=(settings.SCREEN_WIDTH // 2, 590)))
-        self._present_canvas()
-
     def draw(self) -> None:
         if self.menu_open:
-            self._draw_menu()
+            self._draw_main_menu()
+            self._present_canvas()
             return
+
         cam_x = int(round(self.cam_x))
         cam_y = int(round(self.cam_y))
 
@@ -1562,18 +1623,11 @@ class Game:
                     (bar.x, bar.y, int(bar.width * gen.progress), bar.height),
                 )
 
-        depth_entities = [self.player, self.enemy]
-        depth_entities.extend(bot.player for bot in self.bots if not bot.dead)
-        depth_entities.sort(
-            key=lambda entity: (
-                entity.level,
-                entity.rect.bottom,
-            ),
-        )
-        for entity in depth_entities:
-            entity.draw(self.view_surface, cam_x, cam_y)
-
-        self.view_surface.blit(self.fog_surface, (0, 0))
+        self.player.draw(self.view_surface, cam_x, cam_y)
+        for bot in self.bots:
+            if bot.player.hp > 0.0:
+                bot.player.draw(self.view_surface, cam_x, cam_y)
+        self.enemy.draw(self.view_surface, cam_x, cam_y)
 
         pygame.transform.smoothscale(
             self.view_surface,
