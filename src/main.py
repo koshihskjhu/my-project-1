@@ -5,8 +5,10 @@ from pathlib import Path
 import pygame
 
 SRC_DIR = Path(__file__).resolve().parent
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+src_dir = str(SRC_DIR)
+if src_dir in sys.path:
+    sys.path.remove(src_dir)
+sys.path.insert(0, src_dir)
 
 from game import Game
 
