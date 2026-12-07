@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = BASE_DIR / "assets"
@@ -36,6 +36,7 @@ SURVIVOR_ROSTER = (
     {"id":"dusekkar","name":"Dusekkar","role":"Support","hp":100.0,"body":(116,174,214),"outline":(58,82,118),"accent":(132,220,172),"ability1":"Plasma Beam","ability2":"Shield","description":"Plasma Beam / Spawn Protection"},
     {"id":"builderman","name":"Builderman","role":"Support","hp":100.0,"body":(100,132,112),"outline":(48,66,58),"accent":(238,170,72),"ability1":"Sentry","ability2":"Dispenser","description":"Sentry / Dispenser"},
     {"id":"taph","name":"Taph","role":"Support","hp":100.0,"body":(70,74,82),"outline":(32,34,42),"accent":(204,178,92),"ability1":"Subspace Tripmine","ability2":"Beartrap","description":"Tripmine / Beartrap"},
+    {"id":"helper_bot","name":"Helperbot","role":"Support","hp":80.0,"body":(190,150,95),"outline":(110,80,45),"accent":(200,205,215),"ability1":"Pulse","ability2":"Inspire","description":"Radar / Pulse / Inspire"},
 )
 
 KILLER_ROSTER = (
@@ -136,6 +137,7 @@ CHASE_RADIUS = 185.0
 # Скорости заданы в «единицах Roblox»; SPEED_UNIT переводит их в пиксели за кадр
 SPEED_UNIT = 0.2
 PLAYER_SIZE = 36
+SURVIVOR_BOT_COUNT = 8
 PLAYER_SPEED = 12 * SPEED_UNIT  # Guest 1337: шаг 12
 PLAYER_SPRINT_SPEED = 26 * SPEED_UNIT  # Guest 1337: бег 26
 PLAYER_MAX_HP = 110  # Guest 1337: Made to Last (+10 HP)
@@ -158,9 +160,9 @@ SHIELD_MAX = 50
 
 # Режимы сложности
 DIFFICULTIES = {
-    "EASY": {"player_hp": 125.0, "killer_speed": PLAYER_SPEED * 1.02, "round_time": 240.0, "trap_max": 2},
-    "NORMAL": {"player_hp": 110.0, "killer_speed": PLAYER_SPEED * 1.05, "round_time": 210.0, "trap_max": 3},
-    "HARD": {"player_hp": 95.0, "killer_speed": PLAYER_SPEED * 1.08, "round_time": 180.0, "trap_max": 4},
+    "EASY": {"player_hp": 125.0, "killer_speed": PLAYER_SPEED, "round_time": 240.0, "trap_max": 2},
+    "NORMAL": {"player_hp": 110.0, "killer_speed": PLAYER_SPEED, "round_time": 210.0, "trap_max": 3},
+    "HARD": {"player_hp": 95.0, "killer_speed": PLAYER_SPEED, "round_time": 180.0, "trap_max": 4},
 }
 
 # Guest 1337 (Sentinel). Откаты сокращены под раунд в 210 с (в игре 27 / 40 / 55 с)
@@ -194,7 +196,7 @@ HIT_SCORE_PER_DAMAGE = 0.4
 
 # Убийца: Джон Доу (John Doe)
 KILLER_SIZE = 36
-KILLER_SPEED = PLAYER_SPEED * 0.92  # медленнее обычного шага выжившего
+KILLER_SPEED = PLAYER_SPEED  # скорость ходьбы совпадает со скоростью выжившего
 KILLER_SPRINT_SPEED = PLAYER_SPRINT_SPEED * 0.96  # медленнее бега выжившего
 KILLER_SPEED_STEP = 0.0  # скорость убийцы не растёт с генераторами
 KILLER_SPEED_MAX = KILLER_SPEED
@@ -252,3 +254,38 @@ KILLER_SPRINT_START = 40.0  # начинает бег, только если с�
 KILLER_STAMINA_RESERVE = 10.0  # бросает бег заранее, не доводя до нуля
 KILLER_SPRINT_MIN_DIST = 70.0  # вплотную бежать не нужно
 KILLER_SPRINT_MAX_DIST = 380.0  # слишком далёкую цель не гонит бегом
+
+# Helperbot (Support, 80 HP). 1 stud (стад) = 8 пикселей — как в отбросах Charge/Punch
+STUD = 8
+HB_RADAR_RADIUS = 100        # студы: подсветка генераторов и предметов
+HB_RADAR_INTERVAL = 12.0     # скан раз в 12 с
+HB_RADAR_DURATION = 3.0      # подсветка горит 3 с
+HB_AURA_REVEAL_TIME = 3.0    # аура применившего способность видна Helperbot 3 с
+
+HB_PULSE_COOLDOWN = 44.0
+HB_PULSE_WINDUP = 2.0
+HB_PULSE_WINDUP_SLOW = 0.9   # во время замаха Helperbot медленнее на 10%
+HB_PULSE_RADIUS = 30         # студы на уровне 0
+HB_PULSE_RADIUS_STEP = 3     # +3 студа за уровень (33 / 36 / 39)
+HB_PULSE_BASE_DUR = 4.0      # Regeneration I и Resistance I: 4 / 5 / 6 / 7 с
+HB_PULSE_WAVE_SPEED = 420.0  # пикселей в секунду — скорость расширения волны
+HB_MAX_CHARGES = 3
+HB_REGEN_HP_PER_SEC = 5.0    # Regeneration I (в вики точное значение не указано)
+HB_REGEN_CANCEL_HIT = 10.0   # удар от 10 урона сбивает регенерацию
+HB_RESIST_PER_LEVEL = 0.20   # Resistance: -20% урона за уровень
+
+HB_INSPIRE_COOLDOWN = 46.0
+HB_INSPIRE_WINDUP = 0.75
+HB_INSPIRE_DURATION = 10.0
+HB_INSPIRE_RADIUS = 14       # студы
+HB_INSPIRE_HASTE = 5         # Haste V
+HB_INSPIRE_CHARGE_TIME = 5.0 # секунд в ауре для заряда Pulse
+HB_INSPIRE_DRAIN = 0.6       # скорость таяния прогресса вне ауры (сек/сек)
+HB_HASTE_PER_LEVEL = 0.20    # Haste: кулдауны быстрее на 20% за уровень
+
+# Two Time: Second Life (вторая жизнь) — форма с крыльями
+SECOND_LIFE_HP_FRAC = 0.5      # с какой долей максимума HP он возрождается
+SECOND_LIFE_TIME = 12.0        # сколько длится форма (и Vulnerable)
+SECOND_LIFE_INVULN = 2.0       # неуязвимость сразу после возрождения
+SECOND_LIFE_VULNERABLE_MULT = 2.0  # во время формы входящий урон x2 (Vulnerable)
+SECOND_LIFE_SPEED_TIME = 6.0   # ускорение после возрождения
