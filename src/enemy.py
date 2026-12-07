@@ -1,6 +1,7 @@
-﻿import heapq
+import heapq
 import pygame
 import settings
+from characters import draw_killer
 
 
 class Enemy:
@@ -287,6 +288,8 @@ class Enemy:
             self._move_with_walls(self.dir_y * step, "y", walls)
 
     def draw(self, screen: pygame.Surface, cam_x: int = 0, cam_y: int = 0) -> None:
+        if draw_killer(self, screen, cam_x, cam_y):  # модели из characters.py
+            return
         base_rect = self.rect.move(-cam_x, -cam_y)
         lift = settings.HEIGHT_LIFT if self.level == 1 else 0
         depth_scale = 1.0 + max(0.0, base_rect.centery / 426.0) * settings.DEPTH_SCALE_RANGE
