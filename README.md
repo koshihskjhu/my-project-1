@@ -1,3 +1,8 @@
+<img width="1626" height="943" alt="photo_2026-12-10_11-16-04" src="https://github.com/user-attachments/assets/6bdf25a1-0864-4e9a-b7c8-ea33ff301b72" /><img width="1628" height="947" alt="photo_2026-12-10_11-16-00" src="https://github.com/user-attachments/assets/4deae2cd-315f-4e7d-be87-fc7c550c730b" />
+<img width="1636" height="949" alt="photo_2026-12-10_11-15-57" src="https://github.com/user-attachments/assets/9d8fc2fb-dca8-4f3a-b6a8-731f11fbb512" />
+<img width="1628" height="942" alt="photo_2026-12-10_11-16-09" src="https://github.com/user-attachments/assets/b27c4556-ae4f-4297-ac82-6f5520de4993" />
+<img width="1623" height="922" alt="photo_2026-12-10_11-16-06" src="https://github.com/user-attachments/assets/c4bfedf7-7f06-45d8-92b0-c67bae6b02e5" />
+
 ## Forsaken 2D
 
 Оригинальная 2D-адаптация элементов Roblox-игры Forsaken с собственным Pygame-силе­том и механиками.
