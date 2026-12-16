@@ -1,7 +1,14 @@
 from pathlib import Path
+import sys
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-ASSETS_DIR = BASE_DIR / "assets"
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+    RESOURCE_DIR = Path(sys._MEIPASS)
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+    RESOURCE_DIR = BASE_DIR
+
+ASSETS_DIR = RESOURCE_DIR / "assets"
 IMAGES_DIR = ASSETS_DIR / "images"
 SOUNDS_DIR = ASSETS_DIR / "sounds"
 FONTS_DIR = ASSETS_DIR / "fonts"
@@ -24,30 +31,21 @@ HUD_HEIGHT = 44
 # Адаптированные доступные персонажи. Значения настроены для баланса этой 2D-версии,
 # а не являются копией сетевых статистик оригинальной игры.
 SURVIVOR_ROSTER = (
-    {"id":"noob","name":"Noob","role":"Survivalist","hp":100.0,"body":(238,232,196),"outline":(92,94,112),"accent":(122,210,138),"ability1":"Bloxy Cola","ability2":"Ghostburger","description":"Bloxy Cola / Ghostburger / Slateskin"},
-    {"id":"007n7","name":"007n7","role":"Survivalist","hp":100.0,"body":(96,132,184),"outline":(42,58,96),"accent":(220,64,64),"ability1":"Clone","ability2":"C00lgui","description":"Clone / C00lgui"},
-    {"id":"veeronica","name":"Veeronica","role":"Survivalist","hp":100.0,"body":(98,116,164),"outline":(44,50,82),"accent":(220,76,208),"ability1":"Skateboard","ability2":"Battery","description":"Skateboard / Battery / Dash"},
+    {"id":"noob","name":"Noob","role":"Survivalist","hp":100.0,"body":(238,232,196),"outline":(92,94,112),"accent":(122,210,138),"ability1":"Bloxy Cola","ability2":"Slateskin Potion","ability3":"Ghostburger","description":"Bloxy Cola / Slateskin Potion / Ghostburger"},
+    {"id":"007n7","name":"007n7","role":"Survivalist","hp":100.0,"body":(96,132,184),"outline":(42,58,96),"accent":(220,64,64),"ability1":"Clone","ability2":"C00lgui","ability3":"Inject","description":"Dex / Clone / C00lgui / Inject"},
     {"id":"shedletsky","name":"Shedletsky","role":"Sentinel","hp":100.0,"body":(238,226,196),"outline":(112,92,66),"accent":(88,152,224),"ability1":"Sword Slash","ability2":"Fried Chicken","description":"Sword Slash / Fried Chicken"},
     {"id":"guest","name":"Guest 1337","role":"Sentinel","hp":110.0,"body":(76,218,130),"outline":(24,108,56),"accent":(70,145,205),"ability1":"Block","ability2":"Charge","description":"Block / Charge / Punch"},
-    {"id":"two_time","name":"Two Time","role":"Sentinel","hp":80.0,"body":(238,238,226),"outline":(72,72,82),"accent":(170,110,220),"ability1":"Ritual","ability2":"Crouch","description":"Ritual / Second Life / Crouch"},
-    {"id":"chance","name":"Chance","role":"Sentinel","hp":70.0,"body":(182,142,72),"outline":(82,58,38),"accent":(255,224,112),"ability1":"Reroll","ability2":"Flintlock","description":"Reroll / Flintlock / Coin Flip"},
-    {"id":"jane_doe","name":"Jane Doe","role":"Sentinel","hp":100.0,"body":(184,188,196),"outline":(72,74,86),"accent":(224,176,208),"ability1":"Shatterpoint","ability2":"Lash","description":"Shatterpoint / Lash"},
+    {"id":"two_time","name":"Two Time","role":"Sentinel","hp":80.0,"body":(238,238,226),"outline":(72,72,82),"accent":(170,110,220),"ability1":"Sacrificial Dagger","ability2":"Crouch","ability3":"Pray","ability4":"Ritual","passive":"Undying Devotion","description":"Sacrificial Dagger / Crouch / Pray / Ritual / Undying Devotion"},
+    {"id":"chance","name":"Chance","role":"Sentinel","hp":80.0,"body":(182,142,72),"outline":(82,58,38),"accent":(255,224,112),"ability1":"Coin Flip","ability2":"One Shot","ability3":"Reroll","ability4":"Hat Fix","passive":"Unpredictable Fate","description":"Coin Flip / One Shot / Reroll / Hat Fix / Unpredictable Fate"},
     {"id":"elliot","name":"Elliot","role":"Support","hp":80.0,"body":(244,184,76),"outline":(126,76,32),"accent":(255,238,145),"ability1":"Pizza Throw","ability2":"Rush Hour","description":"Order Up / Pizza Throw / Rush Hour"},
-    {"id":"dusekkar","name":"Dusekkar","role":"Support","hp":100.0,"body":(116,174,214),"outline":(58,82,118),"accent":(132,220,172),"ability1":"Plasma Beam","ability2":"Shield","description":"Plasma Beam / Spawn Protection"},
     {"id":"builderman","name":"Builderman","role":"Support","hp":100.0,"body":(100,132,112),"outline":(48,66,58),"accent":(238,170,72),"ability1":"Sentry","ability2":"Dispenser","description":"Sentry / Dispenser"},
-    {"id":"taph","name":"Taph","role":"Support","hp":100.0,"body":(70,74,82),"outline":(32,34,42),"accent":(204,178,92),"ability1":"Subspace Tripmine","ability2":"Beartrap","description":"Tripmine / Beartrap"},
-    {"id":"helper_bot","name":"Helperbot","role":"Support","hp":80.0,"body":(190,150,95),"outline":(110,80,45),"accent":(200,205,215),"ability1":"Pulse","ability2":"Inspire","description":"Radar / Pulse / Inspire"},
 )
 
 KILLER_ROSTER = (
-    {"id":"slasher","name":"The Slasher","role":"Killer","body":(104,108,112),"outline":(46,48,52),"accent":(208,56,52),"ability1":"Behead","ability2":"Raging Pace","description":"Behead / Raging Pace / Gashing Wound"},
-    {"id":"c00lkidd","name":"c00lkidd","role":"Killer","body":(235,82,48),"outline":(104,38,28),"accent":(255,218,74),"ability1":"Corrupt Nature","ability2":"Walkspeed Override","description":"Pizza delivery? / Corrupt Nature / Walkspeed Override"},
+    {"id":"slasher","name":"The Slasher","role":"Killer","body":(104,108,112),"outline":(46,48,52),"accent":(208,56,52),"ability1":"Behead","ability2":"Raging Pace","description":"Slash / Behead / Gashing Wound / Raging Pace"},
+    {"id":"c00lkidd","name":"c00lkidd","role":"Killer","body":(235,82,48),"outline":(104,38,28),"accent":(255,218,74),"ability1":"Corrupt Nature","ability2":"Walkspeed Override","description":"TAG / Corrupt Nature / Walkspeed Override / Pizza Delivery"},
     {"id":"johndoe","name":"John Doe","role":"Killer","body":(212,38,46),"outline":(92,14,20),"accent":(255,224,96),"ability1":"Digital Footprint","ability2":"Corrupt Energy","description":"Natural Malevolence / Digital Footprint / Corrupt Energy / 404 Error"},
-    {"id":"noli","name":"Noli","role":"Killer","body":(145,82,198),"outline":(62,36,92),"accent":(236,196,255),"ability1":"Hallucination","ability2":"Void Rush","description":"Hallucination / Void Rush / Nova"},
     {"id":"1x1","name":"1x1x1x1","role":"Killer","body":(76,206,118),"outline":(24,74,48),"accent":(255,102,82),"ability1":"Entanglement","ability2":"Unstable Eye","description":"Entanglement / Unstable Eye / Mass Infection"},
-    {"id":"guest666","name":"Guest 666","role":"Killer","body":(126,82,68),"outline":(56,36,32),"accent":(248,128,112),"ability1":"Blood Hunt","ability2":"Demonic Rampage","description":"Blood Hunt / Demonic Charge"},
-    {"id":"nosferatu","name":"Nosferatu","role":"Killer","body":(86,74,94),"outline":(38,32,44),"accent":(210,72,92),"ability1":"Infernal Pact","ability2":"Bloodbath","description":"Nosferatu abilities"},
-    {"id":"azure","name":"Azure","role":"Killer","body":(92,82,168),"outline":(38,34,82),"accent":(170,198,255),"ability1":"Nightshade","ability2":"Withering","description":"Azure abilities"},
 )
 
 MAP_ROSTER = (
@@ -137,7 +135,13 @@ CHASE_RADIUS = 185.0
 # Скорости заданы в «единицах Roblox»; SPEED_UNIT переводит их в пиксели за кадр
 SPEED_UNIT = 0.2
 PLAYER_SIZE = 36
-SURVIVOR_BOT_COUNT = 8
+SURVIVOR_BOT_MIN = 1
+SURVIVOR_BOT_MAX = 7
+PLAYER_KILLER_CHANCE = 0.25
+BOT_GENERATOR_SIGHT_RADIUS = 270.0
+BOT_GENERATOR_HEARING_RADIUS = 360.0
+BOT_ASSIST_TRIGGER_RADIUS = 340.0
+BOT_ASSIST_RANGE = 700.0
 PLAYER_SPEED = 12 * SPEED_UNIT  # Guest 1337: шаг 12
 PLAYER_SPRINT_SPEED = 26 * SPEED_UNIT  # Guest 1337: бег 26
 PLAYER_MAX_HP = 110  # Guest 1337: Made to Last (+10 HP)
@@ -150,12 +154,14 @@ PLAYER_INVULN_TIME = 1.0
 CORRUPT_DOT_DPS = 4.5
 CORRUPT_TRAP_SLOW = 0.80  # Digital Footprint: замедление 20%
 CORRUPT_TRAP_SLOW_TIME = 8.0
-MEDKIT_HEAL = 30
+MEDKIT_HEAL = 100
 COLA_BOOST_TIME = 4.0
 COLA_SPEED_MULT = 1.25
 COLA_STAMINA_GAIN = 35.0
 ITEM_SPAWN_COUNT = 7
-SHIELD_PICKUP = 25
+ITEM_USE_MEDKIT_TIME = 6.0
+ITEM_USE_COLA_TIME = 4.0
+ITEM_USE_SPEED_MULT = 0.45
 SHIELD_MAX = 50
 
 # Режимы сложности
@@ -194,28 +200,191 @@ PARRY_KB = 104.0  # 13 стадов
 PARRY_STUN_TIME = 2.0
 HIT_SCORE_PER_DAMAGE = 0.4
 
+# Noob: abilities described in the survivor ability cards
+NOOB_COLA_COOLDOWN = 50.0
+NOOB_COLA_DRINK_TIME = 2.5
+NOOB_COLA_SPEED_TIME = 7.0
+NOOB_COLA_SPEED_MULT = 1.25
+NOOB_SLATESKIN_COOLDOWN = 44.0
+NOOB_SLATESKIN_RECAST_TIME = 2.5
+NOOB_SLATESKIN_DRINK_TIME = 1.5
+NOOB_SLATESKIN_DURATION = 6.0
+NOOB_SLATESKIN_OVERHEAL = 300.0
+NOOB_SLATESKIN_OVERHEAL_DRAIN = 20.0
+NOOB_SLATESKIN_SPEED_MULT = 0.55
+NOOB_SLATESKIN_SPEED_TIME = 2.5
+NOOB_SLATESKIN_SHATTER_RADIUS = 220.0
+NOOB_SLATESKIN_SHATTER_KNOCKBACK = 48.0
+NOOB_GHOSTBURGER_COOLDOWN = 40.0
+NOOB_GHOSTBURGER_EAT_TIME = 2.0
+NOOB_GHOSTBURGER_DURATION = 7.0
+NOOB_GHOSTBURGER_MAX_HEAL = 25.0
+NOOB_GHOSTBURGER_MIN_HEAL = 6.0
+NOOB_GHOSTBURGER_ALPHA = 45
+NOOB_DRINK_SPEED_MULT = 0.8
+NOOB_SPEED_II_MULT = 1.4
+
+# 007n7: Dex, Clone, C00lgui, and Inject
+N7_CLONE_COOLDOWN = 27.0
+N7_CLONE_DURATION = 10.0
+N7_CLONE_CURSOR_DURATION_MULT = 0.5
+N7_CLONE_INITIAL_MOVE_TIME = 0.5
+N7_CLONE_STEALTH_TIME = 5.0
+N7_CLONE_HELPLESS_TIME = 3.0
+N7_CLONE_WANDER_MIN = 1.0
+N7_CLONE_WANDER_MAX = 2.0
+N7_C00LGUI_COOLDOWN = 50.0
+N7_C00LGUI_CHANNEL_TIME = 5.5
+N7_C00LGUI_SLOW_MULT = 0.15
+N7_C00LGUI_LATE_DAMAGE_WINDOW = 0.5
+N7_CLONE_FALLBACK_RADIUS = 85.0 * 8.0
+N7_CLONE_FALLBACK_SPEED_MULT = 1.1
+N7_CLONE_MODES = ("aimless", "pathfind", "cursor")
+
+# Shedletsky
+SHEDLETSKY_SLASH_COOLDOWN = 40.0
+SHEDLETSKY_SLASH_WINDUP = 0.55
+SHEDLETSKY_SLASH_ACTIVE_TIME = 0.4
+SHEDLETSKY_SLASH_RANGE = 40.0  # 5 studs
+SHEDLETSKY_SLASH_ARC_COS = 0.25
+SHEDLETSKY_SLASH_DAMAGE = 30
+SHEDLETSKY_SLASH_STUN = 3.0
+SHEDLETSKY_SLASH_RESISTANCE_TIME = 0.55
+SHEDLETSKY_SLASH_DAMAGE_MULT = 0.6
+SHEDLETSKY_SLASH_SLOW_TIME = 1.4
+SHEDLETSKY_SLOW_MULT = 0.25
+SHEDLETSKY_CHICKEN_COOLDOWN = 70.0
+SHEDLETSKY_CHICKEN_CHARGES = 2
+SHEDLETSKY_CHICKEN_INSTANT_HEAL = 5.0
+SHEDLETSKY_CHICKEN_REGEN_HEAL = 25.0
+SHEDLETSKY_CHICKEN_REGEN_TIME = 10.0
+SHEDLETSKY_CHICKEN_REGEN_CANCEL_DAMAGE = 5.0
+SHEDLETSKY_CHICKEN_SLOW_TIME = 3.0
+
 # Убийца: Джон Доу (John Doe)
-KILLER_SIZE = 36
-KILLER_SPEED = PLAYER_SPEED  # скорость ходьбы совпадает со скоростью выжившего
-KILLER_SPRINT_SPEED = PLAYER_SPRINT_SPEED * 0.96  # медленнее бега выжившего
+KILLER_SIZE = 32
+KILLER_SPEED_MULT = 1.05
+KILLER_M1_RANGE = 66.0
+KILLER_M1_ANGLE_COS = 0.2
+KILLER_M1_WIDTH = 44.0
+KILLER_M1_COOLDOWN = 1.25
+KILLER_SPEED = PLAYER_SPEED * KILLER_SPEED_MULT
+KILLER_SPRINT_SPEED = PLAYER_SPRINT_SPEED * KILLER_SPEED_MULT
 KILLER_SPEED_STEP = 0.0  # скорость убийцы не растёт с генераторами
 KILLER_SPEED_MAX = KILLER_SPEED
 KILLER_DIRECT_CHASE_DIST = 230
+KILLER_INVISIBILITY_REVEAL_RADIUS = 72.0
 KILLER_TRAIL_LIFETIME = 7.0
 KILLER_TRAIL_SPAWN_DIST = 26.0
 KILLER_TRAP_COOLDOWN = 6.5
-SPEED_I_MULT = 1.10  # Speed I: +10% (в Forsaken один уровень эффекта = 10%)
-KILLER_TRAP_SPEED_TIME = 6.0  # игрок попал в ловушку -> убийце Speed I на 6 с
-KILLER_SPIKE_HIT_SPEED_TIME = 5.0  # игрок задет шипами -> убийце Speed I на 5 с
 KILLER_TRAP_MIN_SPACING = 150.0
 KILLER_TRAP_GEN_DIST = 170.0  # ловушки ставятся рядом с генераторами
 KILLER_TRAP_MAX = 3
 KILLER_TRAP_RADIUS = 35
+KILLER_TRAP_SPEED_TIME = 4.0
+SPEED_I_MULT = 1.25
 KILLER_SPIKE_COOLDOWN = 16.0  # Corrupt Energy
 KILLER_SPIKE_COUNT = 7
 KILLER_SPIKE_DAMAGE = 12
 KILLER_SPIKE_HIT_COOLDOWN = 1.0
+KILLER_SPIKE_HIT_SPEED_TIME = 4.0
 KILLER_SPIKE_DURATION = 8.0
+SLASHER_SLASH_DAMAGE = 20.0
+SLASHER_SLASH_COOLDOWN = 1.9
+SLASHER_SLASH_ENRAGED_COOLDOWN = 1.0
+SLASHER_BLEED_DAMAGE = 1.6
+SLASHER_BLEED_DURATION = 5.0
+SLASHER_BEHEAD_DAMAGE = 20.0
+SLASHER_BEHEAD_ENRAGED_DAMAGE = 35.0
+SLASHER_BEHEAD_COOLDOWN = 18.5
+SLASHER_BEHEAD_ENRAGED_COOLDOWN = 12.0
+SLASHER_BEHEAD_RANGE = 88.0
+SLASHER_BEHEAD_HELPLESS_TIME = 8.0
+SLASHER_BEHEAD_SLOW_TIME = 2.0
+SLASHER_GASHING_DAMAGE = 50.0
+SLASHER_GASHING_ENRAGED_DAMAGE = 70.0
+SLASHER_GASHING_COOLDOWN = 32.0
+SLASHER_GASHING_ENRAGED_COOLDOWN = 24.0
+SLASHER_GASHING_RANGE = 82.0
+SLASHER_RAGE_DURATION = 14.0
+SLASHER_RAGE_COOLDOWN = 30.0
+SLASHER_RAGE_SPEED = 19 * SPEED_UNIT
+SLASHER_RAGE_TRIGGER_RANGE = 280.0
+SLASHER_RAGE_STAMINA_CAP = 70.0
+SLASHER_RAGE_STAMINA_CAP_TIME = 6.5
+ONEBYONE_STUD_PIXELS = 8.0
+ONEBYONE_SLASH_DAMAGE = 20.0
+ONEBYONE_SLASH_COOLDOWN = 1.75
+ONEBYONE_SLASH_WINDUP = 0.4
+ONEBYONE_SLASH_RANGE = 56.0
+ONEBYONE_POISON_I_DPS = 1.6
+ONEBYONE_POISON_V_DPS = 4.0
+ONEBYONE_MASS_COOLDOWN = 14.0
+ONEBYONE_MASS_WINDUP = 1.7
+ONEBYONE_MASS_DAMAGE = 35.0
+ONEBYONE_MASS_CLOSE_DAMAGE = 28.0
+ONEBYONE_MASS_CLOSE_RANGE = 12.0 * ONEBYONE_STUD_PIXELS
+ONEBYONE_MASS_SPEED = 88.0 * ONEBYONE_STUD_PIXELS
+ONEBYONE_MASS_DURATION = 6.0
+ONEBYONE_ENTANGLEMENT_COOLDOWN = 18.0
+ONEBYONE_ENTANGLEMENT_WINDUP = 0.75
+ONEBYONE_ENTANGLEMENT_DAMAGE = 10.0
+ONEBYONE_ENTANGLEMENT_SPEED = 125.0 * ONEBYONE_STUD_PIXELS
+ONEBYONE_ENTANGLEMENT_DURATION = 10.0
+ONEBYONE_ENTANGLEMENT_RANGE = 85.0 * ONEBYONE_STUD_PIXELS
+ONEBYONE_ENTANGLEMENT_SLOW_DURATION = 3.0
+ONEBYONE_ENTANGLEMENT_SLOW_MULT = 0.3
+ONEBYONE_ENTANGLEMENT_ESCAPE_SPEED_DURATION = 1.25
+ONEBYONE_EYE_COOLDOWN = 25.0
+ONEBYONE_EYE_WINDUP = 1.5
+ONEBYONE_EYE_REVEAL_DURATION = 7.0
+ONEBYONE_EYE_SPEED_DURATION = 6.0
+ONEBYONE_EYE_SPEED_MULT = 1.35
+ONEBYONE_EYE_BLIND_DURATION = 8.0
+ONEBYONE_REJUVENATE_COOLDOWN = 200.0
+ONEBYONE_REJUVENATE_WINDUP = 1.0
+ONEBYONE_MINION_HEALTH = 5.0
+ONEBYONE_MINION_DAMAGE = 14.0
+ONEBYONE_MINION_ATTACK_COOLDOWN = 1.0
+ONEBYONE_MINION_SPEED = 50.0
+ONEBYONE_MINION_TARGET_RANGE = 30.0 * ONEBYONE_STUD_PIXELS
+ONEBYONE_MINION_FORGET_RANGE = 50.0 * ONEBYONE_STUD_PIXELS
+C00LKIDD_STUD_PIXELS = 8.0
+C00LKIDD_TAG_DAMAGE = 26.5
+C00LKIDD_TAG_COOLDOWN = 2.0
+C00LKIDD_TAG_WINDUP = 0.1
+C00LKIDD_TAG_ACTIVE_TIME = 0.3
+C00LKIDD_TAG_RANGE = 5.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_CORRUPT_COOLDOWN = 12.0
+C00LKIDD_CORRUPT_DAMAGE = 15.0
+C00LKIDD_CORRUPT_SPEED = 60.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_CORRUPT_LIFETIME = 10.0
+C00LKIDD_CORRUPT_SLOW_DURATION = 4.0
+C00LKIDD_CORRUPT_REVEAL_DURATION = 10.0
+C00LKIDD_OVERRIDE_COOLDOWN = 20.0
+C00LKIDD_OVERRIDE_CHARGE = 0.5
+C00LKIDD_OVERRIDE_WINDUP = 0.55
+C00LKIDD_OVERRIDE_SPEED = 90.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_OVERRIDE_DURATION = 1.34
+C00LKIDD_OVERRIDE_DAMAGE = 32.0
+C00LKIDD_OVERRIDE_KNOCKBACK = 20.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_OVERRIDE_BURN_DURATION = 8.0
+C00LKIDD_OVERRIDE_TOTAL_DAMAGE = 47.5
+C00LKIDD_OVERRIDE_REVEAL_DURATION = 10.0
+C00LKIDD_PIZZA_COOLDOWN = 50.0
+C00LKIDD_PIZZA_BOTS = 2
+C00LKIDD_PIZZA_HEALTH = 20.0
+C00LKIDD_PIZZA_DAMAGE = 15.0
+C00LKIDD_PIZZA_RANGE = 6.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_PIZZA_SPAWN_LOCK = 1.0
+C00LKIDD_PIZZA_SPEED = 14.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_PIZZA_FAR_SPEED = 19.5 * C00LKIDD_STUD_PIXELS
+C00LKIDD_PIZZA_FAR_RANGE = 70.0 * C00LKIDD_STUD_PIXELS
+C00LKIDD_PIZZA_LIFETIME = 35.0
+C00LKIDD_PIZZA_EFFECT_DURATION = 3.0
+C00LKIDD_PIZZA_TOTAL_DAMAGE = 20.5
+C00LKIDD_PIZZA_REVEAL_DURATION = 15.0
+SLOWNESS_I_MULT = 0.9
 NAV_CELL_SIZE = 24
 MIN_PASSAGE = 64  # любая щель между стенами не уже этого (36 — размер персонажа)
 THIN_WALL = 24  # толщина тонких стенок
@@ -224,24 +393,31 @@ THIN_WALL = 24  # толщина тонких стенок
 KILLER_ERROR_FIRST = 8.0
 KILLER_ERROR_COOLDOWN = 20.0
 KILLER_ERROR_DURATION = 5.0
-KILLER_SIGHT_RADIUS = 260.0
+KILLER_SIGHT_RADIUS = 440.0
 KILLER_HEARING_RADIUS = 420.0  # слышит ремонт генератора
 KILLER_MEMORY_TIME = 3.0
+LMS_TRACKING_INTERVAL = 5.0
+LMS_REVEAL_DURATION = 1.5
 
 # Генераторы и раунд
 GENERATOR_COUNT = 5
 GENERATOR_SIZE = 40
 GENERATOR_REPAIR_TIME = 7.0
+GENERATOR_STAGE_COUNT = 4
+GENERATOR_STAGE_TIME_PENALTY = 2.5
+BOT_GENERATOR_STAGE_MIN_TIME = 4.0
+BOT_GENERATOR_STAGE_MAX_TIME = 5.0
 GENERATOR_RANGE = 64
 GENERATOR_SCORE = 45.0
 ROUND_TIME_LIMIT = 210.0
+LMS_MUSIC_DURATION = 73.482452
+LMS_TIME_LIMIT = LMS_MUSIC_DURATION
+LMS_C00LKIDD_007N7_DURATION = 97.854691
+LMS_1X1_SHEDLETSKY_DURATION = 91.945053
+KILLER_KILL_TIME_BONUS_MIN = 15
+KILLER_KILL_TIME_BONUS_MAX = 20
 HIGHSCORE_FILE = BASE_DIR / "highscore.json"
 
-# Высота: подъём на возвышенности и падение
-CLIMB_TIME = 0.7  # время карабканья (нельзя двигаться)
-CLIMB_REACH = 12  # на каком расстоянии от края можно начать подъём
-FALL_SLOW_TIME = 1.5  # падение: замедление только у выжившего, у убийцы нет
-HEIGHT_LIFT = 9  # насколько персонаж «приподнят» при отрисовке на высоте
 MODEL_SCALE = 1.62
 DEPTH_SCALE_RANGE = 0.18
 
@@ -254,9 +430,65 @@ KILLER_SPRINT_START = 40.0  # начинает бег, только если с�
 KILLER_STAMINA_RESERVE = 10.0  # бросает бег заранее, не доводя до нуля
 KILLER_SPRINT_MIN_DIST = 70.0  # вплотную бежать не нужно
 KILLER_SPRINT_MAX_DIST = 380.0  # слишком далёкую цель не гонит бегом
+KILLER_RANDOM_SPRINT_INTERVAL_MIN = 2.5
+KILLER_RANDOM_SPRINT_INTERVAL_MAX = 5.0
+KILLER_RANDOM_SPRINT_DURATION_MIN = 0.8
+KILLER_RANDOM_SPRINT_DURATION_MAX = 1.8
+KILLER_RANDOM_SPRINT_CHANCE = 0.55
+KILLER_STUCK_REPATH_TIME = 0.25
+
+BOT_EVADE_RADIUS = 420.0
+BOT_ESCAPE_MIN_DISTANCE = 260.0
+BOT_ESCAPE_MAX_DISTANCE = 520.0
+KILLER_INTERCEPT_LEAD_TIME = 0.65
+KILLER_SPECIAL_LMS_SPARE_CHANCE = 0.30
+BOT_DEFENDER_CHARACTER_IDS = ("guest", "shedletsky", "chance", "two_time")
+BOT_PROTECT_LOW_HP_RATIO = 0.40
+BOT_PROTECT_RETREAT_HP_RATIO = 0.35
+BOT_PROTECT_RECOVER_HP_RATIO = 0.60
+BOT_PROTECT_KILLER_RANGE = 420.0
+BOT_PROTECT_SURVIVOR_RANGE = 700.0
+BOT_RETREAT_CLEAR_DISTANCE = 560.0
+BOT_STUCK_RECOVER_TIME = 0.75
+BOT_RECOVERY_RADIUS = 16
 
 # Helperbot (Support, 80 HP). 1 stud (стад) = 8 пикселей — как в отбросах Charge/Punch
 STUD = 8
+ELLIOT_PIZZA_COOLDOWN = 30.0
+ELLIOT_PIZZA_INSTANT_HEAL = 5.0
+ELLIOT_PIZZA_REGEN_HEAL = 15.0
+ELLIOT_PIZZA_REGEN_DURATION = 5.0
+ELLIOT_PIZZA_LIFETIME = 15.0
+ELLIOT_PIZZA_HIGHLIGHT_DURATION = 25.0
+ELLIOT_PIZZA_HIGHLIGHT_RANGE = 200 * STUD
+ELLIOT_PIZZA_THROW_DISTANCE = 6 * STUD
+ELLIOT_PIZZA_SIZE = 24
+ELLIOT_PIZZA_HEAL_REDUCTION_PER_EXTRA = 0.25
+ELLIOT_PIZZA_MIN_HEAL_MULT = 0.8
+ELLIOT_RUSH_HOUR_COOLDOWN = 30.0
+ELLIOT_RUSH_HOUR_RANGE = 85 * STUD
+ELLIOT_RUSH_HOUR_DURATION = 4.0
+ELLIOT_RUSH_HOUR_MAX_CHARGES = 3
+ELLIOT_RUSH_HOUR_START_CHARGES = 1
+ELLIOT_RUSH_HOUR_SPEED_PER_STACK = 0.2
+ELLIOT_EXHAUSTED_DURATION = 4.0
+ELLIOT_EXHAUSTED_SPEED_MULT = 0.8
+ELLIOT_BOT_PIZZA_RANGE = 20 * STUD
+BUILDER_BUILD_TIME = 6.0
+BUILDER_ABILITY_COOLDOWN = 45.0
+BUILDER_STRUCTURE_SIZE = 36
+BUILDER_SENTRY_HEALTH = 30.0
+BUILDER_SENTRY_RANGE = 65 * STUD
+BUILDER_SENTRY_FIRE_COOLDOWN = 0.65
+BUILDER_SENTRY_STAMINA_DAMAGE = 12.0
+BUILDER_SENTRY_SLOW_TIME = 1.0
+BUILDER_STRUCTURE_KILLER_DAMAGE = 15.0
+BUILDER_DISPENSER_HEALTH = 15.0
+BUILDER_DISPENSER_RANGE = 16 * STUD
+BUILDER_DISPENSER_HEAL_RATE = 1.0
+BUILDER_DISPENSER_STACK_REDUCTION = 0.08
+BUILDER_SENTRY_SPACING = 125 * STUD
+BUILDER_DISPENSER_SPACING = 60 * STUD
 HB_RADAR_RADIUS = 100        # студы: подсветка генераторов и предметов
 HB_RADAR_INTERVAL = 12.0     # скан раз в 12 с
 HB_RADAR_DURATION = 3.0      # подсветка горит 3 с
@@ -283,9 +515,69 @@ HB_INSPIRE_CHARGE_TIME = 5.0 # секунд в ауре для заряда Puls
 HB_INSPIRE_DRAIN = 0.6       # скорость таяния прогресса вне ауры (сек/сек)
 HB_HASTE_PER_LEVEL = 0.20    # Haste: кулдауны быстрее на 20% за уровень
 
-# Two Time: Second Life (вторая жизнь) — форма с крыльями
-SECOND_LIFE_HP_FRAC = 0.5      # с какой долей максимума HP он возрождается
-SECOND_LIFE_TIME = 12.0        # сколько длится форма (и Vulnerable)
-SECOND_LIFE_INVULN = 2.0       # неуязвимость сразу после возрождения
-SECOND_LIFE_VULNERABLE_MULT = 2.0  # во время формы входящий урон x2 (Vulnerable)
-SECOND_LIFE_SPEED_TIME = 6.0   # ускорение после возрождения
+# Two Time
+TWO_TIME_DAGGER_COOLDOWN = 30.0
+TWO_TIME_DAGGER_WINDUP = 0.3
+TWO_TIME_DAGGER_RESISTANCE_TIME = 0.7
+TWO_TIME_DAGGER_RESISTANCE_MULT = 0.8
+TWO_TIME_DAGGER_RANGE = 5 * STUD
+TWO_TIME_DAGGER_LUNGE = 22 * STUD
+TWO_TIME_DAGGER_FRONT_DAMAGE = 10.0
+TWO_TIME_DAGGER_BACK_DAMAGE = 20.0
+TWO_TIME_DAGGER_FRONT_EFFECT_TIME = 1.0
+TWO_TIME_DAGGER_BACK_STUN = 2.0
+TWO_TIME_DAGGER_CROUCH_STUN = 3.5
+TWO_TIME_DAGGER_ENDLAG = 0.65
+TWO_TIME_OBLATION_FRONT_GAIN = 25.0
+TWO_TIME_OBLATION_BACK_GAIN = 50.0
+TWO_TIME_CROUCH_COOLDOWN = 30.0
+TWO_TIME_CROUCH_DURATION = 15.0
+TWO_TIME_CROUCH_WALK_SPEED = 10 * STUD / 60.0
+TWO_TIME_CROUCH_RUN_SPEED = 20 * STUD / 60.0
+TWO_TIME_CROUCH_SPEED_RAMP = 0.4
+TWO_TIME_CROUCH_SPEED_RAMP_TIME = 4.0
+TWO_TIME_CROUCH_REVEAL_RADIUS = 5 * STUD
+TWO_TIME_AURA_RADIUS = 100 * STUD
+TWO_TIME_RITUAL_COOLDOWN = 5.0
+TWO_TIME_RITUAL_WINDUP = 4.0
+TWO_TIME_RITUAL_RANGE = 8 * STUD
+TWO_TIME_RITUAL_REVEAL_TIME = 4.0
+TWO_TIME_PRAYER_RATE = 35.0
+
+# Chance
+CHANCE_START_HP_MIN = 70
+CHANCE_START_HP_MAX = 90
+CHANCE_REROLL_HP_MIN = 55
+CHANCE_REROLL_HP_MAX = 120
+CHANCE_MAX_HP = 130
+CHANCE_MAX_CHARGES = 3
+CHANCE_COIN_FLIP_COOLDOWN = 1.75
+CHANCE_COIN_HEADS_BASE = 0.5
+CHANCE_COIN_HEADS_PITY = 0.025
+CHANCE_VULNERABLE_DURATION = 15.0
+CHANCE_VULNERABLE_DAMAGE_PER_STACK = 0.2
+CHANCE_ONE_SHOT_COOLDOWN = 45.0
+CHANCE_ONE_SHOT_WINDUP = 1.0
+CHANCE_ONE_SHOT_DAMAGE = 50.0
+CHANCE_ONE_SHOT_RANGE = 90 * STUD
+CHANCE_ONE_SHOT_STUN_MIN = 1.0
+CHANCE_ONE_SHOT_STUN_MAX = 4.0
+CHANCE_EXPLOSION_SELF_DAMAGE = 25.0
+CHANCE_EXPLOSION_SIZE = 6 * STUD
+CHANCE_EXPLOSION_STUN = 5.0
+CHANCE_REROLL_COOLDOWN = 20.0
+CHANCE_HAT_FIX_COOLDOWN = 60.0
+CHANCE_HAT_FIX_CHARGES = 3
+CHANCE_HAT_FIX_DELAY = 1.0
+
+# Undying Devotion: the first death requires a placed Ritual and full Oblation,
+# except in LMS, where it always triggers with reduced bonuses.
+SECOND_LIFE_HP = 40.0
+SECOND_LIFE_LMS_MAX_HP = 110.0
+SECOND_LIFE_LMS_HEAL = 50.0
+SECOND_LIFE_STAMINA_RESTORE = 0.40
+SECOND_LIFE_TIME = 12.0
+SECOND_LIFE_INVULN = 1.5
+SECOND_LIFE_VULNERABLE_TIME = 12.0
+SECOND_LIFE_VULNERABLE_MULT = 2.0
+SECOND_LIFE_SPEED_TIME = 6.0

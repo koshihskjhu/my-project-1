@@ -1,4 +1,5 @@
 import heapq
+import random
 import pygame
 import settings
 from characters import draw_killer
@@ -18,6 +19,8 @@ class Enemy:
         self.speed = float(speed if speed is not None else settings.KILLER_SPEED)
         self._path: list[tuple[int, int]] = []
         self._repath_timer = 0.0
+        self._stuck_timer = 0.0
+        self._force_path_timer = 0.0
         self.dir_x = 0.0
         self.dir_y = 1.0
         self.spike_boosted = False
@@ -26,19 +29,56 @@ class Enemy:
         self.slow_timer = 0.0
         self.helpless_timer = 0.0  # Helpless: нельзя использовать способности
 
-        # Высота и стамина (убийца сам следит за ней)
-        self.level = 0
-        self.climb_timer = 0.0
-        self.climb_block: pygame.Rect | None = None
+        # Stamina (the killer manages it independently).
         self.stamina = float(settings.KILLER_MAX_STAMINA)
         self.sprinting = False
         self.chasing = False  # True, когда цель — игрок
         self.target_sprinting = False  # цель сейчас бежит: только тогда убийца отвечает бегом
-        self._walls_sig: tuple[int, int] | None = None
+        self._random_sprint_timer = 0.0
+        self._random_sprint_cooldown = random.uniform(
+            settings.KILLER_RANDOM_SPRINT_INTERVAL_MIN,
+            settings.KILLER_RANDOM_SPRINT_INTERVAL_MAX,
+        )
+        self._walls_sig: tuple[tuple[int, int, int, int], ...] | None = None
         self.ability1_cd = 0.0
         self.ability2_cd = 0.0
         self.ability1_timer = 0.0
         self.ability2_timer = 0.0
+        self.slasher_slash_cd = 0.0
+        self.slasher_behead_cd = 0.0
+        self.slasher_gashing_cd = 0.0
+        self.raging_pace_timer = 0.0
+        self.raging_pace_cd = 0.0
+        self.raging_stamina_cap_timer = 0.0
+        self.stamina_cap = float(settings.KILLER_MAX_STAMINA)
+        self.slasher_reveal_timer = 0.0
+        self.slasher_attack_kind = ""
+        self.slasher_attack_timer = 0.0
+        self.onebyone_slash_cd = 0.0
+        self.onebyone_mass_cd = 0.0
+        self.onebyone_entanglement_cd = 0.0
+        self.onebyone_eye_cd = 0.0
+        self.onebyone_rejuvenate_cd = 0.0
+        self.onebyone_windup_kind: str | None = None
+        self.onebyone_windup_timer = 0.0
+        self.onebyone_aim_direction = (1.0, 0.0)
+        self.onebyone_attack_kind = ""
+        self.onebyone_attack_timer = 0.0
+        self.onebyone_reveal_timer = 0.0
+        self.onebyone_speed_timer = 0.0
+        self.onebyone_blindness_timer = 0.0
+        self.onebyone_rejuvenate_charges = 0
+        self.c00lkidd_tag_cd = 0.0
+        self.c00lkidd_tag_windup = 0.0
+        self.c00lkidd_tag_active = 0.0
+        self.c00lkidd_tag_direction = (1.0, 0.0)
+        self.c00lkidd_corrupt_cd = 0.0
+        self.c00lkidd_override_cd = 0.0
+        self.c00lkidd_override_charge = 0.0
+        self.c00lkidd_override_windup = 0.0
+        self.c00lkidd_dash_timer = 0.0
+        self.c00lkidd_dash_direction = (1.0, 0.0)
+        self.c00lkidd_pizza_cd = 0.0
 
     def _grid_size(self) -> tuple[int, int]:
         cell = settings.NAV_CELL_SIZE
@@ -65,11 +105,50 @@ class Enemy:
             return True
         return test_rect.collidelist(walls) != -1
 
-    def _has_clear_line(self, target: pygame.Rect, walls: list[pygame.Rect]) -> bool:
+    def _nearest_open_cell(
+        self,
+        origin: tuple[int, int],
+        walls: list[pygame.Rect],
+        max_radius: int = 8,
+    ) -> tuple[int, int] | None:
+        cols, rows = self._grid_size()
+        ox, oy = origin
+        for radius in range(max_radius + 1):
+            for gy in range(oy - radius, oy + radius + 1):
+                for gx in range(ox - radius, ox + radius + 1):
+                    if max(abs(gx - ox), abs(gy - oy)) != radius:
+                        continue
+                    if (
+                        0 <= gx < cols
+                        and 0 <= gy < rows
+                        and not self._is_cell_blocked(gx, gy, walls)
+                    ):
+                        return gx, gy
+        return None
+
+    def _recover_from_walls(self, walls: list[pygame.Rect]) -> None:
+        if self.rect.collidelist(walls) == -1:
+            return
+        cell = settings.NAV_CELL_SIZE
+        start = (self.rect.centerx // cell, self.rect.centery // cell)
+        destination = self._nearest_open_cell(start, walls)
+        if destination is None:
+            return
+        self.set_center(
+            destination[0] * cell + cell // 2,
+            destination[1] * cell + cell // 2,
+        )
+
+    def _has_clear_line(
+        self,
+        target: pygame.Rect,
+        walls: list[pygame.Rect],
+        max_distance: float | None = None,
+    ) -> bool:
         start = self.rect.center
         end = target.center
         dx, dy = end[0] - start[0], end[1] - start[1]
-        if dx * dx + dy * dy > settings.KILLER_DIRECT_CHASE_DIST ** 2:
+        if max_distance is not None and dx * dx + dy * dy > max_distance ** 2:
             return False
         w, h = self.rect.size
         return not any(wall.inflate(w, h).clipline(start, end) for wall in walls)
@@ -80,7 +159,10 @@ class Enemy:
         goal: tuple[int, int],
         walls: list[pygame.Rect],
     ) -> list[tuple[int, int]]:
-        sig = (id(walls), len(walls))
+        sig = tuple(
+            (wall.x, wall.y, wall.width, wall.height)
+            for wall in walls
+        )
         if sig != self._walls_sig:
             self._walls_sig = sig
             self._blocked_cache.clear()
@@ -90,19 +172,14 @@ class Enemy:
         if not (0 <= goal[0] < cols and 0 <= goal[1] < rows):
             return []
 
-        if self._is_cell_blocked(goal[0], goal[1], walls):
-            best = None
-            best_d = 10 ** 9
-            for r in range(max(0, goal[1] - 3), min(rows, goal[1] + 4)):
-                for c in range(max(0, goal[0] - 3), min(cols, goal[0] + 4)):
-                    if not self._is_cell_blocked(c, r, walls):
-                        d = abs(c - goal[0]) + abs(r - goal[1])
-                        if d < best_d:
-                            best_d = d
-                            best = (c, r)
-            if best is None:
+        if self._is_cell_blocked(*start, walls):
+            start = self._nearest_open_cell(start, walls)
+            if start is None:
                 return []
-            goal = best
+        if self._is_cell_blocked(*goal, walls):
+            goal = self._nearest_open_cell(goal, walls)
+            if goal is None:
+                return []
 
         if start == goal:
             return [goal]
@@ -169,34 +246,52 @@ class Enemy:
         self.pos_x = float(self.rect.x)
         self.pos_y = float(self.rect.y)
         self._path.clear()
-
-    def on_fall(self) -> None:
-        pass  # убийца при падении не замедляется
+        self._stuck_timer = 0.0
+        self._force_path_timer = 0.0
 
     def _update_stamina(self, dt: float, target_dist: float) -> float:
-        """Убийца сам решает, когда бежать: только в погоне за бегущим выжившим, на средней дистанции и пока хватает
-        стамины. Бросает бег заранее (запас), чтобы не уйти в ноль, и отдыхает, когда не гонится."""
-        if self.sprinting:
-            keep = (
-                self.chasing
-                and self.target_sprinting
-                and self.stamina > settings.KILLER_STAMINA_RESERVE
-                and target_dist <= settings.KILLER_SPRINT_MAX_DIST
+        """Use stamina for pursuit sprints and occasional independent bursts."""
+        self._random_sprint_timer = max(0.0, self._random_sprint_timer - dt)
+        self._random_sprint_cooldown -= dt
+        if self._random_sprint_cooldown <= 0.0:
+            self._random_sprint_cooldown = random.uniform(
+                settings.KILLER_RANDOM_SPRINT_INTERVAL_MIN,
+                settings.KILLER_RANDOM_SPRINT_INTERVAL_MAX,
             )
-            if not keep:
-                self.sprinting = False
-        elif (
+            if (
+                target_dist > settings.KILLER_SPRINT_MIN_DIST
+                and self.stamina >= settings.KILLER_SPRINT_START
+                and random.random() < settings.KILLER_RANDOM_SPRINT_CHANCE
+            ):
+                self._random_sprint_timer = random.uniform(
+                    settings.KILLER_RANDOM_SPRINT_DURATION_MIN,
+                    settings.KILLER_RANDOM_SPRINT_DURATION_MAX,
+                )
+
+        pursuit_sprint = (
             self.chasing
             and self.target_sprinting
-            and self.stamina >= settings.KILLER_SPRINT_START
             and settings.KILLER_SPRINT_MIN_DIST <= target_dist <= settings.KILLER_SPRINT_MAX_DIST
-        ):
+        )
+        random_sprint = (
+            self._random_sprint_timer > 0.0
+            and target_dist > settings.KILLER_SPRINT_MIN_DIST
+        )
+        wants_sprint = pursuit_sprint or random_sprint
+        if self.sprinting:
+            if not wants_sprint or self.stamina <= settings.KILLER_STAMINA_RESERVE:
+                self.sprinting = False
+        elif wants_sprint and self.stamina >= settings.KILLER_SPRINT_START:
             self.sprinting = True
 
+        if self.raging_pace_timer > 0.0:
+            self.sprinting = False
+            self.stamina = min(self.stamina_cap, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
+            return 1.0
         if self.sprinting:
             self.stamina = max(0.0, self.stamina - settings.KILLER_STAMINA_DRAIN * dt)
             return settings.KILLER_SPRINT_MULT
-        self.stamina = min(settings.KILLER_MAX_STAMINA, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
+        self.stamina = min(self.stamina_cap, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
         return 1.0
 
     def use_ability1(self) -> bool:
@@ -232,19 +327,52 @@ class Enemy:
         self.ability2_cd = max(0.0, self.ability2_cd - dt)
         self.ability1_timer = max(0.0, self.ability1_timer - dt)
         self.ability2_timer = max(0.0, self.ability2_timer - dt)
+        self.slasher_slash_cd = max(0.0, self.slasher_slash_cd - dt)
+        self.slasher_behead_cd = max(0.0, self.slasher_behead_cd - dt)
+        self.slasher_gashing_cd = max(0.0, self.slasher_gashing_cd - dt)
+        self.raging_pace_cd = max(0.0, self.raging_pace_cd - dt)
+        self.raging_pace_timer = max(0.0, self.raging_pace_timer - dt)
+        self.slasher_reveal_timer = max(0.0, self.slasher_reveal_timer - dt)
+        self.slasher_attack_timer = max(0.0, self.slasher_attack_timer - dt)
+        if self.raging_pace_timer > 0.0:
+            self.raging_stamina_cap_timer = max(0.0, self.raging_stamina_cap_timer - dt)
+            cap_ratio = self.raging_stamina_cap_timer / settings.SLASHER_RAGE_STAMINA_CAP_TIME
+            self.stamina_cap = settings.SLASHER_RAGE_STAMINA_CAP + (
+                settings.KILLER_MAX_STAMINA - settings.SLASHER_RAGE_STAMINA_CAP
+            ) * cap_ratio
+            self.stamina = min(self.stamina, self.stamina_cap)
+            self.stun_timer = 0.0
+        else:
+            self.stamina_cap = float(settings.KILLER_MAX_STAMINA)
+            self.raging_stamina_cap_timer = 0.0
         self.slow_timer = max(0.0, self.slow_timer - dt)
         self.helpless_timer = max(0.0, self.helpless_timer - dt)
-        if self.stun_timer > 0.0 or self.climb_timer > 0.0:  # оглушён или карабкается — не двигается
+        self._force_path_timer = max(0.0, self._force_path_timer - dt)
+        self._recover_from_walls(walls)
+        if self.stun_timer > 0.0:
             self.stun_timer = max(0.0, self.stun_timer - dt)
             self.sprinting = False
             self.stamina = min(settings.KILLER_MAX_STAMINA, self.stamina + settings.KILLER_STAMINA_REGEN * dt)
+            return
+        if self.character_id == "c00lkidd" and self.c00lkidd_dash_timer > 0.0:
+            dx, dy = self.c00lkidd_dash_direction
+            self.dir_x, self.dir_y = dx, dy
+            step = self.speed * 60.0 * dt
+            self._move_with_walls(dx * step, "x", walls)
+            self._move_with_walls(dy * step, "y", walls)
+            self.c00lkidd_dash_timer = max(0.0, self.c00lkidd_dash_timer - dt)
+            self.sprinting = False
             return
         cell = settings.NAV_CELL_SIZE
         tdist = (
             (target_rect.centerx - self.rect.centerx) ** 2 + (target_rect.centery - self.rect.centery) ** 2
         ) ** 0.5
         # На возвышенности препятствий нет — идёт напрямик
-        if self.level == 1 or self._has_clear_line(target_rect, walls):
+        if self._force_path_timer <= 0.0 and self._has_clear_line(
+            target_rect,
+            walls,
+            settings.KILLER_DIRECT_CHASE_DIST,
+        ):
             self._path.clear()
             self._repath_timer = 0.0
             dx = target_rect.centerx - self.rect.centerx
@@ -280,22 +408,32 @@ class Enemy:
 
         sprint = self._update_stamina(dt, tdist)
         if dist > 0.0:
+            old_x, old_y = self.pos_x, self.pos_y
             self.dir_x = dx / dist
             self.dir_y = dy / dist
             slow = settings.SLOWNESS_II_MULT if self.slow_timer > 0.0 else 1.0
             step = min(self.speed * slow * sprint * 60.0 * dt, dist)
             self._move_with_walls(self.dir_x * step, "x", walls)
             self._move_with_walls(self.dir_y * step, "y", walls)
+            moved = ((self.pos_x - old_x) ** 2 + (self.pos_y - old_y) ** 2) ** 0.5
+            if moved < 0.5 and dist > 4.0:
+                self._stuck_timer += dt
+                if self._stuck_timer >= settings.KILLER_STUCK_REPATH_TIME:
+                    self._path.clear()
+                    self._repath_timer = 0.0
+                    self._force_path_timer = 0.75
+                    self._stuck_timer = 0.0
+            else:
+                self._stuck_timer = 0.0
 
     def draw(self, screen: pygame.Surface, cam_x: int = 0, cam_y: int = 0) -> None:
         if draw_killer(self, screen, cam_x, cam_y):  # модели из characters.py
             return
         base_rect = self.rect.move(-cam_x, -cam_y)
-        lift = settings.HEIGHT_LIFT if self.level == 1 else 0
         depth_scale = 1.0 + max(0.0, base_rect.centery / 426.0) * settings.DEPTH_SCALE_RANGE
         model_w = int(50 * settings.MODEL_SCALE * depth_scale)
         model_h = int(64 * settings.MODEL_SCALE * depth_scale)
-        cx, bottom = base_rect.centerx, base_rect.bottom - lift
+        cx, bottom = base_rect.centerx, base_rect.bottom
         left, top = cx - model_w // 2, bottom - model_h
 
         pygame.draw.ellipse(screen, (18, 20, 26), (cx - model_w // 2, bottom - 5, model_w, 15))

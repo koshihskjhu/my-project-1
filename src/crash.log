@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "c:\Users\NOTNIK\Desktop\my_game\src\main.py", line 21, in main
+    Game().run()
+  File "C:\Users\NOTNIK\Desktop\my_game\src\game.py", line 4786, in run
+    self.update(dt)
+  File "C:\Users\NOTNIK\Desktop\my_game\src\game.py", line 3528, in update
+    self._update_john_doe(dt)
+  File "C:\Users\NOTNIK\Desktop\my_game\src\game.py", line 2905, in _update_john_doe
+    self.ambient_music.update(
+  File "C:\Users\NOTNIK\Desktop\my_game\src\music_layers.py", line 197, in update
+    sound = self._load(map_id)
+            ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\NOTNIK\Desktop\my_game\src\music_layers.py", line 178, in _load
+    raise FileNotFoundError(f"Map ambient track is missing: {path}")
+FileNotFoundError: Map ambient track is missing: C:\Users\NOTNIK\Desktop\my_game\src\assets\sounds\glass_houses_ambient.mp3
