@@ -384,226 +384,478 @@ class Game:
         self.br_image_mode = False
         self._br_surface = None
         self.reset()
+        self.map_choice = -1  # -1 = случайная карта
+        self._open_lobby()
+        self.loading_timer = self.LOADING_TIME
+        self._loading_image = None
+        self._lobby_surface = self._build_lobby_surface()
+
+    # ---------------- Glass Houses по скриншоту карты (все числа: пиксели скриншота) ----------------
+    GH_K = 2.95
+    GH_MOUNTAIN = (1310, 648, 278, 357)  # гора с крышей
+    # непроходимые объекты: x, y, ширина, высота, цвет
+    GH_WALLS = (
+        (700,98,10,45,0), (700,128,66,12,0), (690,214,44,12,0), (750,214,72,12,0), (813,140,10,80,0),
+        (762,160,8,32,0), (906,150,7,55,0), (1095,162,46,14,0), (905,225,7,70,0), (905,285,40,10,0),
+        (997,381,48,8,0), (997,381,7,36,0), (853,588,36,8,0), (886,590,8,68,0), (816,720,30,8,0),
+        (837,720,9,52,0), (837,765,144,9,0), (627,785,9,55,0), (627,835,55,9,0), (703,835,42,9,0),
+        (735,794,10,50,0), (1022,892,6,75,0), (1286,95,8,50,0), (1286,142,32,8,0), (1310,145,7,222,0),
+        (835,300,34,52,1), (835,327,68,26,1), (1100,285,24,66,1), (1073,316,56,36,1), (1150,685,38,58,1),
+        (1118,690,70,26,1), (706,398,112,45,2), (706,472,112,38,2), (706,443,34,29,2), (782,443,36,29,2),
+        (908,833,48,80,3), (956,875,38,38,3), (1033,483,54,55,4), (938,75,44,68,5), (980,80,38,48,5),
+        (588,905,75,100,5), (650,937,54,68,5), (704,965,98,36,5), (1405,62,65,290,5), (1470,45,110,100,6),
+        (1470,240,100,112,5), (1405,355,165,45,5), (1205,412,108,66,5), (1313,398,70,66,5),
+        (1500,450,48,32,5), (586,703,26,32,2), (1163,462,22,26,7), (1170,500,22,18,7),
+    )
+    GH_COLORS = ((214,208,190), (190,194,208), (132,134,150), (210,204,186), (226,212,100),
+                 (156,128,114), (128,132,148), (224,190,70))
+    GH_TREES = (  # x, y, радиус, вид
+        (717,252,10,1), (810,270,10,0), (957,228,10,0), (1053,210,10,0), (998,279,10,1), (725,324,10,0),
+        (873,414,10,0), (947,408,10,1), (1132,386,10,1), (1170,416,10,0), (904,490,15,2), (799,592,10,0),
+        (971,596,10,0), (1064,627,10,0), (719,696,10,0), (937,697,10,0), (1083,701,10,1), (787,776,16,2),
+        (1112,838,16,2), (1208,822,10,0), (1231,849,10,0), (817,879,10,0), (1087,881,10,0), (1193,919,10,1),
+    )
+    # пещера внутри горы: стены с проходами слева и сверху, ящики
+    GH_CAVE_WALLS = (
+        (1310,648,62,30), (1426,648,162,30), (1310,678,28,88), (1310,834,28,171),
+        (1560,678,28,327), (1338,977,222,28),
+    )
+    GH_CRATES = ((1452,745,22,22), (1474,738,22,22), (1474,760,22,22), (1370,720,60,14))
+    GH_LAMPS = ((1400,730), (1520,715), (1350,900), (1540,900))
+    GH_OUTDOOR_LAMPS = ((760,180), (990,330), (1100,520), (760,620), (930,800), (1230,640), (1300,300))
+
+    def _gh_pt(self, x: float, y: float) -> tuple[int, int]:
+        return round((x - 635) * self.GH_K), round((y - 60) * self.GH_K)
+
+    def _gh_rect(self, x, y, w, h) -> pygame.Rect:
+        return pygame.Rect(*self._gh_pt(x, y), round(w * self.GH_K), round(h * self.GH_K))
 
     def _build_glass_houses_map(self) -> None:
-        ww, wh, b = settings.WORLD_WIDTH, settings.WORLD_HEIGHT, settings.BORDER_SIZE
+        ww, wh = settings.WORLD_WIDTH, settings.WORLD_HEIGHT
+        left, top = self._gh_pt(655, 92)
+        right, bottom = self._gh_pt(1578, 1004)
         self.border_walls = [
-            pygame.Rect(0, 0, ww, b),
-            pygame.Rect(0, wh - b, ww, b),
-            pygame.Rect(0, 0, b, wh),
-            pygame.Rect(ww - b, 0, b, wh),
+            pygame.Rect(0, 0, ww, top), pygame.Rect(0, bottom, ww, wh - bottom),
+            pygame.Rect(0, 0, left, wh), pygame.Rect(right, 0, ww - right, wh),
         ]
-
-        self.solids: list[tuple[pygame.Rect, str]] = []
-
-        def add(kind: str, *rects: tuple[float, float, float, float]) -> None:
-            for r in rects:
-                self.solids.append((R(*r, thin=(kind == "thin")), kind))
-
-        add(
-            "thin",
-            (128, 50, 10, 38), (128, 78, 58, 10),
-            (186, 108, 10, 30),
-            (120, 158, 42, 10), (178, 158, 66, 12), (236, 92, 10, 80),
-            (322, 100, 10, 46),
-            (322, 170, 10, 72), (322, 232, 40, 10),
-            (498, 112, 46, 22),
-            (408, 318, 48, 10), (408, 318, 10, 34),
-            (275, 510, 36, 10), (302, 510, 10, 68),
-            (237, 634, 28, 12), (255, 640, 12, 48), (258, 676, 136, 14),
-            (62, 695, 10, 57), (62, 742, 52, 10),
-            (132, 742, 40, 10), (160, 705, 10, 47),
-            (430, 798, 10, 72),
-        )
-
-        add(
-            "slab",
-            (255, 240, 35, 52), (290, 268, 28, 24),
-            (505, 228, 28, 60), (478, 256, 30, 32),
-            (555, 600, 33, 58), (520, 614, 36, 44),
-            (350, 742, 56, 76), (322, 768, 30, 50),
-            (62, 618, 40, 36),
-        )
-
-        self.glass_house = R(135, 335, 115, 118)
-        add(
-            "gray",
-            (135, 335, 40, 28), (210, 335, 40, 28),
-            (135, 425, 40, 28), (210, 425, 40, 28),
-            (135, 363, 28, 62), (222, 363, 28, 62),
-        )
-
-        self.pillar = R(432, 412, 60, 70)
-        add("pillar", (432, 412, 60, 70))
-
-        add("mountain", (355, 30, 72, 66))
-        add("mountain", (25, 812, 60, 92), (82, 838, 50, 40), (105, 864, 122, 32))
-
-        self.small_mountain = R(690, 40, 255, 300)
-        add("mountain", (690, 40, 255, 300))
-        add("mountain", (640, 338, 140, 40), (602, 352, 92, 32), (628, 378, 150, 30))
-        add("thin", (682, 45, 10, 258))
-        self.pink_zone = R(608, 65, 85, 255)
-
-        self.big_mountain = R(700, 565, 255, 340)
-        self.big_mountain_floor = R(740, 605, 175, 260)
-        add(
-            "mountain",
-            (700, 565, 105, 40), (847, 565, 108, 40),
-            (700, 605, 40, 95), (700, 790, 40, 115),
-            (915, 605, 40, 300),
-            (740, 865, 175, 40),
-        )
-        add("gray", (770, 680, 25, 100), (835, 770, 65, 14))
-
-        self.bridge = R(805, 350, 42, 322)
-        add("crate", (562, 392, 34, 34), (568, 424, 30, 26), (725, 455, 38, 32), (690, 510, 24, 24))
-        add("mountain", (600, 480, 50, 44), (60, 450, 50, 48))  # дополнительные возвышенности
-
-        self.trees: list[tuple[int, int, int, tuple[int, int, int]]] = []
-        pale = [(461, 160), (371, 176), (233, 214), (153, 266), (292, 350), (570, 351), (222, 515),
-                (384, 519), (471, 549), (147, 612), (352, 614), (605, 732), (626, 757), (240, 785), (491, 788)]
-        dark = [(321, 420), (211, 688), (514, 748)]
-        yellow = [(146, 196), (409, 222), (361, 342), (535, 321), (488, 618), (591, 822)]
-        for pos in pale:
-            self.trees.append((*P(*pos), round(11 * K), settings.COLOR_TREE_PALE))
-        for pos in dark:
-            self.trees.append((*P(*pos), round(15 * K), settings.COLOR_TREE_DARK))
-        for pos in yellow:
-            self.trees.append((*P(*pos), round(10 * K), settings.COLOR_TREE_YELLOW))
-        for tx, ty, _, _ in self.trees:
-            self.solids.append((pygame.Rect(tx - 9, ty - 9, 18, 18), "trunk"))
-
-        self.bushes = [P(*p) for p in [(630, 130), (718, 132), (768, 205), (676, 265), (812, 250), (868, 520), (895, 430)]]
-
-        self._widen_gaps()
-        self.base_walls = self.border_walls + [r for r, _ in self.solids]
-
-        self.generator_spots = [
-            P(172, 140), P(308, 133), P(104, 723), P(418, 763), P(410, 832), P(893, 732), P(650, 210),
-        ]
-        self.survivor_spawns = [P(190, 300), P(560, 200), P(380, 700), P(150, 520), P(620, 560)]
-        self.killer_spawns = [P(780, 480), P(260, 860)]
-        self.item_spots = [
-            P(175, 195), P(275, 395), P(465, 250), P(575, 635),
-            P(365, 780), P(635, 200), P(775, 495), P(825, 735),
-            P(120, 735), P(455, 450),
-        ]
-
+        solid = [self._gh_rect(*w[:4]) for w in self.GH_WALLS + self.GH_CAVE_WALLS + self.GH_CRATES]
+        for x, y, radius, _ in self.GH_TREES:
+            solid.append(self._gh_rect(x - 4, y - 4, 8, 8))
+        self.solids, self.trees, self.bushes = [], [], []
+        self.glass_house = self.pillar = self.pink_zone = self.big_mountain_floor = self.bridge = pygame.Rect(0, 0, 1, 1)
+        self.base_walls = self.border_walls + solid
         self._compute_reachable()
-        self.generator_spots = [self._snap(p) for p in self.generator_spots]
-        self.survivor_spawns = [self._snap(p) for p in self.survivor_spawns]
-        self.killer_spawns = [self._snap(p) for p in self.killer_spawns]
-        self.item_spots = [self._snap(p) for p in self.item_spots]
-        self.world_surface = self._render_world_surface()
+
+        def spots(*points):
+            return [self._snap(self._gh_pt(*p)) for p in points]
+
+        self.generator_spots = spots((808,172), (712,450), (1277,135), (1328,214), (1096,512),
+                                     (1349,629), (880,750), (932,892), (1352,937))
+        self.survivor_spawns = spots((734,195), (806,196), (817,417), (815,498), (882,589),
+                                     (833,725), (672,805), (897,904))
+        self.killer_spawns = spots((1376,146), (1480,512), (1513,813))
+        self.medkit_spots = spots((714,119), (702,449), (1007,384), (1356,847))
+        self.cola_spots = spots((659,719), (981,888), (1392,226), (1451,445))
+        self.item_spots = self.medkit_spots + self.cola_spots
+        self._gh_roof = None
+
+    def _gh_lamp(self, surf, pos, radius: int = 190) -> None:
+        glow = pygame.Surface((radius * 2, radius * 2))
+        for n in range(10):
+            glow.fill((0, 0, 0))
+            pygame.draw.circle(glow, (11, 6, 1), (radius, radius), radius - n * radius // 11)
+            surf.blit(glow, (pos[0] - radius, pos[1] - radius), special_flags=pygame.BLEND_RGB_ADD)
+        pygame.draw.circle(surf, (255, 150, 50), pos, 13)
+        pygame.draw.circle(surf, (255, 230, 150), pos, 6)
+
+    def _gh_block(self, surf, rect, color, lift: int = 14) -> None:
+        pygame.draw.rect(surf, (40, 60, 52), rect.move(lift, lift))
+        pygame.draw.rect(surf, color, rect)
+        pygame.draw.rect(surf, tuple(c * 2 // 3 for c in color), rect, 4)
 
     def _render_world_surface(self) -> pygame.Surface:
+        R_ = self._gh_rect
         surf = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT))
-        surf.fill(settings.COLOR_GRASS)
-        for gy in range(0, settings.WORLD_HEIGHT, 128):
-            for gx in range(0, settings.WORLD_WIDTH, 128):
-                if (gx // 128 + gy // 128) % 2 == 0:
-                    pygame.draw.rect(surf, settings.COLOR_GRASS_ALT, pygame.Rect(gx, gy, 128, 128))
+        surf.fill((70, 70, 70))
+        surf.fill((124, 146, 186), R_(640, 66, 958, 952))  # голубая ограда
+        surf.fill((88, 164, 124), R_(668, 100, 902, 892))
+        surf.fill((178, 160, 172), R_(1208, 108, 100, 134))
+        surf.fill((178, 160, 172), R_(1238, 242, 70, 140))
+        surf.fill((156, 128, 114), R_(1288, 90, 120, 292))
+        surf.fill((156, 128, 114), R_(1300, 372, 80, 92))
+        for x, y in ((892,186), (734,203), (672,815), (1008,857), (999,931)):
+            surf.fill((80, 224, 224), R_(x - 7, y - 7, 15, 15))
+        for x, y, w, h, c in self.GH_WALLS:
+            self._gh_block(surf, R_(x, y, w, h), self.GH_COLORS[c])
+        for x, y in ((1237,183), (1283,324), (1330,182), (1380,260), (1422,116), (1430,308), (1255,466), (1490,606), (1528,511)):
+            for n in range(3):
+                pygame.draw.rect(surf, (86, 122, 104), R_(x - 13 + n * 4, y - 13 + n * 4, 26 - n * 8, 26 - n * 8), 8)
+        for x, y, radius, kind in self.GH_TREES:
+            center, r = self._gh_pt(x, y), round(radius * self.GH_K)
+            color = ((170, 200, 180), (190, 196, 90), (84, 118, 108))[kind]
+            pygame.draw.circle(surf, (46, 96, 76), (center[0] + 6, center[1] + 34), r)
+            pygame.draw.circle(surf, color, center, r)
+            pygame.draw.circle(surf, tuple(min(255, c + 30) for c in color), (center[0] - r // 3, center[1] - r // 3), r // 3)
+        # внутри горы: металлический пол, красная лестница, ящики
+        cave = R_(*self.GH_MOUNTAIN)
+        surf.fill((74, 62, 60), cave)
+        for y in range(cave.top, cave.bottom, 34):
+            for x in range(cave.left, cave.right, 34):
+                pygame.draw.rect(surf, (94, 80, 74), (x + 4, y + 4, 26, 26), 3)
+        for i in range(8):
+            step = R_(1368 + i * 20, 930, 19, 46)
+            surf.fill((150, 40 + i * 3, 34), step)
+            pygame.draw.circle(surf, (184, 66, 52), step.center, 12)
+        for x, y, w, h in self.GH_CAVE_WALLS:
+            self._gh_block(surf, R_(x, y, w, h), (150, 108, 84))
+        for x, y, w, h in self.GH_CRATES:
+            self._gh_block(surf, R_(x, y, w, h), (206, 160, 62), 8)
+        self._gh_bridge(surf, R_(1422, 420, 42, 340))
+        for x, y in self.GH_LAMPS + self.GH_OUTDOOR_LAMPS:
+            self._gh_lamp(surf, self._gh_pt(x, y))
+        return surf
 
-        pygame.draw.rect(surf, settings.COLOR_PINK_ZONE, self.pink_zone)
-        pygame.draw.rect(surf, settings.COLOR_GRAY_FLOOR, self.big_mountain_floor)
-        pygame.draw.rect(surf, settings.COLOR_HOLE, self.glass_house.inflate(-56, -56))
+    def _gh_bridge(self, surf, rect) -> None:
+        pygame.draw.rect(surf, (178, 84, 90), rect)
+        for y in range(rect.top, rect.bottom, 54):
+            pygame.draw.line(surf, (222, 208, 196), (rect.left, y), (rect.right, y), 8)
+        pygame.draw.rect(surf, (222, 208, 196), rect, 8)
 
-        palette = {
-            "thin": (settings.COLOR_SHADOW, settings.COLOR_THIN_WALL, settings.COLOR_THIN_WALL_TRIM, (3, 5), 2),
-            "slab": (settings.COLOR_SHADOW, settings.COLOR_SLAB, settings.COLOR_SLAB_TRIM, (5, 7), 2),
-            "gray": (settings.COLOR_SHADOW, settings.COLOR_GRAY, settings.COLOR_GRAY_TRIM, (6, 8), 2),
-            "mountain": (settings.COLOR_MOUNTAIN_SHADOW, settings.COLOR_MOUNTAIN, settings.COLOR_MOUNTAIN_TRIM, (8, 10), 3),
-            "pillar": (settings.COLOR_MOUNTAIN_SHADOW, settings.COLOR_PILLAR, settings.COLOR_MOUNTAIN_TRIM, (8, 12), 3),
-            "crate": (settings.COLOR_SHADOW, settings.COLOR_CRATE, (150, 120, 30), (4, 5), 2),
-        }
-        for rect, kind in self.solids:
-            if kind == "trunk":
+    def _build_gh_roof(self) -> pygame.Surface:
+        area = self._gh_rect(*self.GH_MOUNTAIN)
+        roof = pygame.Surface(area.size)
+        roof.fill((150, 118, 102))
+
+        def local(x, y, w, h):
+            return self._gh_rect(x, y, w, h).move(-area.x, -area.y)
+
+        pygame.draw.rect(roof, (134, 138, 158), local(1338, 685, 232, 240))
+        pygame.draw.rect(roof, (104, 82, 72), local(1310, 648, 278, 357), 10)
+        pygame.draw.rect(roof, (170, 84, 90), local(1384, 762, 22, 128))
+        pygame.draw.rect(roof, (210, 214, 222), local(1452, 851, 20, 22))
+        pygame.draw.rect(roof, (230, 204, 80), local(1472, 854, 22, 16))
+        pygame.draw.rect(roof, (190, 60, 56), local(1424, 855, 28, 14))
+        self._gh_bridge(roof, local(1422, 648, 42, 112))
+        for door in (local(1372, 648, 54, 12), local(1310, 766, 12, 68)):  # входы
+            roof.fill((30, 18, 14), door)
+        return roof
+
+    def _draw_gh_roof_and_light(self, cam_x: int, cam_y: int) -> None:
+        if self.layout != "glass":
+            return
+        area = self._gh_rect(*self.GH_MOUNTAIN)
+        viewer = self.enemy if self.player_is_killer else self._viewed_survivor()
+        if not area.collidepoint(viewer.rect.center):
+            if self._gh_roof is None:
+                self._gh_roof = self._build_gh_roof()
+            self.view_surface.blit(self._gh_roof, (area.x - cam_x, area.y - cam_y))
+        # закатный оранжево-красный свет и лёгкая дымка
+        self.view_surface.fill((205, 150, 130), special_flags=pygame.BLEND_RGB_MULT)
+        self.view_surface.fill((30, 8, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+    # ---------------- Карта Horror Hotel (картинка + проходимые зоны) ----------------
+    HOTEL_SCALE = 5
+    HOTEL_FLOOR = ((322, 90, 634, 196), (430, 215, 548, 292), (386, 228, 428, 298), (552, 225, 708, 296), (348, 310, 585, 370), (388, 380, 586, 448), (508, 452, 582, 518), (594, 302, 858, 524), (712, 100, 778, 298), (692, 96, 790, 150), (650, 170, 705, 218), (780, 170, 838, 215), (638, 112, 692, 155), (450, 190, 490, 230), (390, 190, 425, 235), (625, 120, 650, 155), (415, 255, 440, 280), (540, 250, 560, 280), (480, 285, 505, 320), (620, 290, 650, 310), (575, 320, 600, 345), (480, 362, 505, 390), (525, 440, 550, 460), (578, 395, 602, 420), (700, 255, 720, 285), (700, 185, 720, 212), (770, 185, 790, 212), (685, 115, 700, 145), (735, 290, 765, 310))  # x1, y1, x2, y2 в координатах скриншота
+    HOTEL_SPOTS = {'gen': [(406, 134), (577, 139), (456, 227), (573, 272), (577, 303), (520, 425), (678, 455), (731, 93), (793, 195), (768, 222)], 'med': [(708, 101), (510, 169), (793, 325)], 'cola': [(652, 112), (781, 121), (507, 257), (564, 273), (395, 345), (731, 375), (774, 425), (658, 436), (535, 464)], 'surv': [(765, 96), (735, 143), (736, 192), (789, 180), (779, 383), (829, 390), (672, 434), (699, 469)], 'kill': [(499, 107), (388, 151), (418, 212)]}
+
+    def _hotel_pt(self, x: int, y: int) -> tuple[int, int]:
+        return (x - 295) * self.HOTEL_SCALE, (y - 41) * self.HOTEL_SCALE
+
+    def _build_hotel_map(self) -> None:
+        k, step = self.HOTEL_SCALE, 5
+        walls, open_runs = [], {}
+        for y in range(41, 599 + step, step):
+            runs, start = set(), None
+            for x in range(295, 896 + step, step):
+                cx, cy = x + step / 2, y + step / 2
+                solid = x < 896 and not any(a <= cx < c and b <= cy < d for a, b, c, d in self.HOTEL_FLOOR)
+                if solid and start is None:
+                    start = x
+                elif not solid and start is not None:
+                    runs.add((start, x))
+                    start = None
+            for run in list(open_runs):
+                if run not in runs:  # склеиваем одинаковые полосы в один прямоугольник
+                    top = open_runs.pop(run)
+                    walls.append(pygame.Rect(*self._hotel_pt(run[0], top), (run[1] - run[0]) * k, (y - top) * k))
+            for run in runs:
+                open_runs.setdefault(run, y)
+        walls += [pygame.Rect(*self._hotel_pt(a, top), (b - a) * k, (599 + 2 * step - top) * k)
+                  for (a, b), top in open_runs.items()]
+        ww, wh, edge = settings.WORLD_WIDTH, settings.WORLD_HEIGHT, settings.BORDER_SIZE
+        self.border_walls = [pygame.Rect(0, 0, ww, edge), pygame.Rect(0, wh - edge, ww, edge),
+                             pygame.Rect(0, 0, edge, wh), pygame.Rect(ww - edge, 0, edge, wh)]
+        self.solids, self.trees, self.bushes, self.br_floors = [], [], [], []
+        self.glass_house = self.pillar = self.pink_zone = self.big_mountain_floor = self.bridge = pygame.Rect(0, 0, 1, 1)
+        walls += [self._hotel_rect(x, y, x + w, y + h) for _, x, y, w, h in self.HOTEL_PROPS if w]
+        self.base_walls = self.border_walls + walls
+        self._compute_reachable()
+        spots = {key: [self._snap(self._hotel_pt(*p)) for p in value] for key, value in self.HOTEL_SPOTS.items()}
+        self.generator_spots = spots["gen"]
+        self.survivor_spawns = spots["surv"]
+        self.killer_spawns = spots["kill"]
+        self.medkit_spots, self.cola_spots = spots["med"], spots["cola"]
+        self.item_spots = spots["med"] + spots["cola"]
+        self._hotel_surface = None
+        self.world_surface = self._render_hotel_surface()
+
+    # мебель и декор: вид, x, y, ширина, высота (в тех же координатах, все непроходимые)
+    HOTEL_PROPS = (
+        ("column", 360, 110, 12, 12), ("column", 430, 165, 12, 12), ("column", 470, 110, 12, 12),
+        ("column", 545, 165, 12, 12), ("column", 610, 110, 12, 12), ("table", 465, 250, 34, 18),
+        ("counter", 615, 255, 56, 14), ("table", 665, 278, 16, 16), ("sofa", 370, 318, 36, 12),
+        ("sofa", 530, 355, 36, 12), ("table", 440, 335, 18, 18), ("column", 450, 400, 10, 10),
+        ("column", 540, 430, 10, 10), ("bed", 555, 478, 20, 32), ("tree", 620, 340, 10, 10),
+        ("tree", 660, 390, 10, 10), ("tree", 640, 480, 10, 10), ("tree", 700, 330, 10, 10),
+        ("tree", 745, 425, 10, 10), ("tree", 720, 500, 10, 10), ("tree", 820, 340, 10, 10),
+        ("tree", 815, 470, 10, 10), ("tree", 760, 340, 10, 10),
+    )
+    HOTEL_ROOMS = (  # цвет пола и плитки по порядку первых комнат в HOTEL_FLOOR
+        ((44, 92, 160), (52, 106, 176)), ((28, 32, 66), (34, 39, 78)), ((78, 54, 122), (90, 64, 138)),
+        ((206, 170, 196), (220, 186, 210)), ((128, 34, 40), (142, 42, 48)), ((138, 102, 70), (150, 113, 78)),
+        ((48, 30, 70), (214, 206, 224)), ((62, 112, 82), (68, 122, 88)), ((104, 72, 50), (116, 82, 57)),
+        ((120, 88, 62), (132, 98, 70)), ((150, 40, 40), (164, 50, 48)), ((150, 40, 40), (164, 50, 48)),
+        ((50, 96, 60), (58, 106, 68)),
+    )
+
+    def _hotel_rect(self, x1: int, y1: int, x2: int, y2: int) -> pygame.Rect:
+        k = self.HOTEL_SCALE
+        return pygame.Rect(*self._hotel_pt(x1, y1), (x2 - x1) * k, (y2 - y1) * k)
+
+    def _render_hotel_surface(self) -> pygame.Surface:
+        if self._hotel_surface is not None:
+            return self._hotel_surface
+        surf = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT))
+        surf.fill((14, 12, 22))
+        rnd = random.Random(404)
+        rooms = [self._hotel_rect(*r) for r in self.HOTEL_FLOOR]
+        for room in rooms:  # стены с кромкой
+            pygame.draw.rect(surf, (48, 36, 52), room.inflate(50, 50), border_radius=8)
+            pygame.draw.rect(surf, (112, 92, 108), room.inflate(22, 22), border_radius=4)
+        for i, room in enumerate(rooms):
+            base, alt = self.HOTEL_ROOMS[i] if i < len(self.HOTEL_ROOMS) else ((96, 70, 56), (108, 80, 62))
+            surf.fill(base, room)
+            surf.set_clip(room)
+            size = 40 if i in (0, 3, 6) else 64
+            for row, y in enumerate(range(room.top, room.bottom, size)):
+                for col, x in enumerate(range(room.left, room.right, size)):
+                    if i in (7, 12):  # трава
+                        for _ in range(5):
+                            pygame.draw.circle(surf, alt, (x + rnd.randrange(size), y + rnd.randrange(size)), rnd.randint(4, 9))
+                    elif (row + col) % 2 == 0:
+                        surf.fill(alt, (x, y, size - 2, size - 2))
+            if i == 4:  # ковровая дорожка
+                pygame.draw.rect(surf, (196, 156, 84), room.inflate(-60, -110), 8)
+            surf.set_clip(None)
+        pit = self._hotel_rect(330, 140, 385, 192)  # бассейн с шариками (проходимый)
+        pygame.draw.rect(surf, (30, 60, 120), pit, border_radius=20)
+        for _ in range(230):
+            pos = (rnd.randint(pit.left + 10, pit.right - 10), rnd.randint(pit.top + 10, pit.bottom - 10))
+            pygame.draw.circle(surf, rnd.choice(((230, 70, 70), (240, 210, 70), (80, 200, 110), (90, 150, 240))), pos, 9)
+        for kind, x, y, w, h in self.HOTEL_PROPS:
+            if not w:
                 continue
-            shadow, fill, trim, offset, trim_w = palette[kind]
-            pygame.draw.rect(surf, shadow, rect.move(*offset))
-            pygame.draw.rect(surf, fill, rect)
-            pygame.draw.rect(surf, trim, rect, trim_w)
-            if kind in RAISED_SOLID_KINDS:
-                top_y = rect.top
-                pygame.draw.polygon(
-                    surf,
-                    tuple(min(255, c + 18) for c in fill),
-                    (
-                        (rect.left, top_y),
-                        (rect.left + 11, top_y - 7),
-                        (rect.right + 11, top_y - 7),
-                        (rect.right, top_y),
-                    ),
-                )
-            if kind in RAISED_SOLID_KINDS and rect.height > 30:  # декоративная площадка возвышенности
-                face = tuple(int(c * 0.70) for c in fill)
-                pygame.draw.rect(surf, face, (rect.left, rect.bottom - 14, rect.width, 14))
-                pygame.draw.rect(surf, trim, rect.inflate(-22, -26).move(0, -6), 1)
+            r = self._hotel_rect(x, y, x + w, y + h)
+            pygame.draw.ellipse(surf, (20, 16, 26), r.move(10, 14))  # тень
+            if kind == "tree":
+                for dx, dy, rad, col in ((0, 0, 62, (30, 70, 45)), (-14, -12, 42, (44, 94, 58)), (10, -20, 26, (62, 118, 70))):
+                    pygame.draw.circle(surf, col, (r.centerx + dx, r.centery + dy), rad)
+            elif kind == "column":
+                pygame.draw.circle(surf, (190, 172, 80), r.center, r.width // 2 + 4)
+                pygame.draw.circle(surf, (236, 222, 130), r.center, r.width // 2 - 10)
+            elif kind == "bed":
+                pygame.draw.rect(surf, (150, 80, 170), r, border_radius=12)
+                pygame.draw.rect(surf, (236, 232, 240), (r.x + 10, r.y + 10, r.width - 20, 36), border_radius=8)
+            else:
+                color = {"table": (110, 74, 46), "counter": (164, 112, 130), "sofa": (60, 70, 120)}[kind]
+                pygame.draw.rect(surf, color, r, border_radius=14)
+                pygame.draw.rect(surf, (220, 190, 150), r.inflate(-16, -16), 3, border_radius=10)
+        for x, y in ((350, 90), (600, 90), (460, 230), (640, 240), (380, 340), (560, 340), (420, 410),
+                     (545, 410), (740, 130), (740, 250), (630, 320), (840, 320), (700, 450), (810, 500)):
+            center = self._hotel_pt(x, y)  # лампы
+            glow = pygame.Surface((360, 360))
+            for n in range(9):
+                glow.fill((0, 0, 0))
+                pygame.draw.circle(glow, (6, 5, 3), (180, 180), 180 - n * 19)
+                surf.blit(glow, (center[0] - 180, center[1] - 180), special_flags=pygame.BLEND_RGB_ADD)
+            pygame.draw.circle(surf, (255, 232, 160), center, 10)
+        self._hotel_surface = surf
+        return surf
 
-        roof = R(835, 30, 105, 100)
-        pygame.draw.rect(surf, settings.COLOR_GRAY, roof)
-        pygame.draw.rect(surf, settings.COLOR_GRAY_TRIM, roof, 3)
-        tower = R(885, 145, 40, 55)
-        pygame.draw.rect(surf, (190, 70, 70), tower)
-        pygame.draw.rect(surf, (230, 230, 235), tower, 3)
+    # ---------------- Yorick's Resting Place (числа: пиксели скриншота) ----------------
+    YR_K = 2.9
+    YR_TOP = ((122,355), (380,305), (550,265), (580,195), (880,180), (1158,310))    # край скал и забора
+    YR_BOTTOM = ((122,705), (620,705), (1158,575))                                  # нижняя стена
+    YR_BLOCKS = (  # x, y, ширина, высота
+        (592,120,258,75),   # особняк
+        (625,195,62,45), (598,245,118,62), (650,300,60,42),                          # центральная скала
+        (482,338,30,52), (515,330,42,88), (235,398,58,55), (722,315,62,120),
+        (640,445,62,230), (702,470,80,150), (790,452,90,105), (885,475,75,80),
+        (975,455,130,58), (1026,278,30,68),
+    )
+    YR_FENCE = ((290,560,8,35), (290,560,70,8), (398,540,60,8), (450,545,8,35), (458,572,95,8), (548,580,8,32),
+                (505,640,45,8), (505,640,8,40), (215,655,8,30), (222,678,95,8), (222,655,55,8))
+    YR_TREES = (  # x, y, цвет
+        (160,373,0), (227,351,1), (295,368,2), (141,410,3), (151,459,1), (187,477,4), (163,547,5), (260,528,6),
+        (158,617,2), (331,463,4), (445,325,5), (461,383,2), (549,412,4), (623,405,1), (606,343,6), (636,367,1),
+        (568,500,2), (557,540,6), (514,586,1), (620,611,2), (558,214,2), (568,123,4), (698,208,2), (866,141,3),
+        (877,170,1), (851,346,2), (838,400,2), (881,392,1), (893,430,4), (943,413,5), (917,279,1), (960,301,5),
+        (1014,312,4), (999,346,1), (1061,357,5), (1116,335,5), (1066,286,2),
+    )
+    YR_TREE_COLORS = ((128,112,44), (110,44,34), (196,164,104), (26,56,30), (132,116,90), (216,84,26), (90,18,12))
+    YR_RIVER = (((325,340), (385,440), (430,455), (465,510), (640,465), (760,438), (760,400)),
+                ((760,438), (690,375), (650,350)), ((820,255), (870,295), (810,305), (900,360), (1000,430), (1158,398)))
 
-        cell = self.pillar.inflate(-18, -24)
-        cell.midtop = (self.pillar.centerx, self.pillar.top + 6)
-        pygame.draw.rect(surf, settings.COLOR_CELL, cell)
-        pygame.draw.rect(surf, (150, 120, 30), cell, 3)
+    def _yr_pt(self, x: float, y: float) -> tuple[int, int]:
+        return round((x - 122) * self.YR_K), round(y * self.YR_K)
 
-        pygame.draw.rect(surf, (96, 30, 30), self.bridge.move(6, 8))
-        pygame.draw.rect(surf, settings.COLOR_BRIDGE, self.bridge)
-        for y in range(self.bridge.top + 10, self.bridge.bottom - 6, 26):
-            pygame.draw.rect(
-                surf,
-                settings.COLOR_BRIDGE_STRIPE,
-                pygame.Rect(self.bridge.left + 8, y, self.bridge.width - 16, 13),
-            )
+    def _yr_rect(self, x, y, w, h) -> pygame.Rect:
+        return pygame.Rect(*self._yr_pt(x, y), round(w * self.YR_K), round(h * self.YR_K))
 
-        for bx, by in self.bushes:
-            pygame.draw.circle(surf, (24, 52, 38), (bx + 4, by + 5), 20)
-            pygame.draw.circle(surf, settings.COLOR_BUSH, (bx, by), 20)
+    @staticmethod
+    def _yr_line(points, x: float) -> float:
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            if x <= x2:
+                return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+        return points[-1][1]
 
-        for tx, ty, tr, color in self.trees:
-            pygame.draw.circle(surf, settings.COLOR_SHADOW, (tx + 6, ty + 9), tr)
-            pygame.draw.circle(surf, color, (tx, ty), tr)
-            pygame.draw.circle(surf, (255, 255, 255), (tx - tr // 3, ty - tr // 3), max(3, tr // 5))
+    def _build_yorick_map(self) -> None:
+        ww, wh, edge = settings.WORLD_WIDTH, settings.WORLD_HEIGHT, settings.BORDER_SIZE
+        walls = [pygame.Rect(0, 0, ww, edge), pygame.Rect(0, wh - edge, ww, edge),
+                 pygame.Rect(0, 0, edge, wh), pygame.Rect(ww - edge, 0, edge, wh)]
+        for x in range(122, 1158, 16):
+            top, bottom = self._yr_line(self.YR_TOP, x + 8), self._yr_line(self.YR_BOTTOM, x + 8)
+            walls += [self._yr_rect(x, 0, 17, top), self._yr_rect(x, bottom, 17, 725 - bottom)]
+        self.border_walls = walls
+        solid = [self._yr_rect(*b) for b in self.YR_BLOCKS + self.YR_FENCE]
+        solid += [self._yr_rect(x - 4, y + 6, 8, 8) for x, y, _ in self.YR_TREES]
+        solid.append(self._yr_rect(362, 598, 40, 52))  # старое дерево на кладбище
+        self.solids, self.trees, self.bushes = [], [], []
+        self.glass_house = self.pillar = self.pink_zone = self.big_mountain_floor = self.bridge = pygame.Rect(0, 0, 1, 1)
+        self.base_walls = walls + solid
+        self._compute_reachable()
 
-        for border in self.border_walls:
-            pygame.draw.rect(surf, settings.COLOR_BORDER, border)
-        pygame.draw.rect(
-            surf,
-            settings.COLOR_BORDER_TRIM,
-            pygame.Rect(
-                settings.BORDER_SIZE - 4,
-                settings.BORDER_SIZE - 4,
-                settings.WORLD_WIDTH - 2 * settings.BORDER_SIZE + 8,
-                settings.WORLD_HEIGHT - 2 * settings.BORDER_SIZE + 8,
-            ),
-            4,
-        )
-        return surf.convert()
+        def spots(*points):
+            return [self._snap(self._yr_pt(*p)) for p in points]
 
-    # ---------- карта: проходимость ----------
+        self.generator_spots = spots((510,215), (815,263), (533,400), (750,290), (1023,375), (160,500), (365,532), (280,650), (1060,440))
+        self.survivor_spawns = spots((603,210), (773,216), (921,240), (528,294), (394,482), (667,404), (955,393), (346,590))
+        self.killer_spawns = spots((520,240), (840,215), (200,420))
+        self.medkit_spots = spots((585,447), (543,565), (1075,375))
+        self.cola_spots = spots((410,625), (880,412), (925,300))
+        self.item_spots = self.medkit_spots + self.cola_spots
+        self._yr_surface = None
+        self.world_surface = self._render_yorick_surface()
+
+    def _render_yorick_surface(self) -> pygame.Surface:
+        if self._yr_surface is not None:
+            return self._yr_surface
+        P_, R_, K_ = self._yr_pt, self._yr_rect, self.YR_K
+        surf = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT))
+        surf.fill((12, 8, 4))
+        rnd = random.Random(13)
+        ground = [P_(x, y) for x, y in self.YR_TOP + self.YR_BOTTOM[::-1]]
+        pygame.draw.polygon(surf, (30, 52, 22), ground)
+        pygame.draw.polygon(surf, (88, 24, 16), [P_(*p) for p in ((550,265), (580,195), (880,180), (990,230), (820,250), (720,285))])
+
+        def cliff(x, y, w, h):  # скала из неровных столбов
+            surf.fill((74, 16, 10), R_(x, y, w, h))
+            for cx in range(int(x), int(x + w), 18):
+                drop = rnd.randint(0, 14)
+                col = R_(cx, y + drop, min(17, x + w - cx), max(6, h - drop - rnd.randint(0, 10)))
+                pygame.draw.rect(surf, (rnd.randint(84, 118), 20, 12), col, border_radius=6)
+                pygame.draw.rect(surf, (52, 10, 6), col, 4, border_radius=6)
+
+        for x in range(122, 1158, 48):
+            top, bottom = self._yr_line(self.YR_TOP, x + 24), self._yr_line(self.YR_BOTTOM, x + 24)
+            cliff(x, 30, 48, top - 34)
+            cliff(x, bottom, 48, 40)
+        for path in self.YR_RIVER:  # фиолетовая река: берег и вода
+            for width, color in ((46, (84, 22, 14)), (34, (66, 12, 66))):
+                pts = [P_(*p) for p in path]
+                pygame.draw.lines(surf, color, False, pts, round(width * K_))
+                for p in pts:
+                    pygame.draw.circle(surf, color, p, round(width * K_ / 2))
+        for x, y, w, h in ((228,80,130,100), (268,175,82,165)):  # водопад
+            surf.fill((84, 14, 92), R_(x, y, w, h))
+            for i in range(x + 6, int(x + w - 4), 13):
+                pygame.draw.line(surf, (112, 30, 122), P_(i, y + 4), P_(i, y + h - 4), 9)
+        for x in range(122, 550, 9):  # железный забор вдоль скал
+            y = self._yr_line(self.YR_TOP, x)
+            if not 300 < x < 366:
+                pygame.draw.line(surf, (14, 8, 8), P_(x, y - 16), P_(x, y), 7)
+        for x, y in ((410,445), (955,398)):  # мостики
+            for i in range(6):
+                pygame.draw.rect(surf, (168, 116, 110), R_(x - 42 + i * 14, y - 12 - (3 - abs(i - 2.5)) * 3, 13, 26))
+        # особняк с крышей и крыльцом
+        surf.fill((22, 22, 30), R_(592, 110, 258, 85))
+        pygame.draw.polygon(surf, (150, 82, 86), [P_(*p) for p in ((592,70), (640,35), (790,25), (850,100), (770,100), (680,125))])
+        for x in (700, 752, 780):
+            surf.fill((206, 104, 36), R_(x, 130, 10, 20))
+        surf.fill((224, 118, 42), R_(592, 90, 30, 95))
+        surf.fill((168, 96, 90), R_(770, 135, 80, 16))
+        for x in (772, 795, 822, 844):
+            surf.fill((232, 134, 50), R_(x, 150, 5, 40))
+        surf.fill((150, 30, 20), R_(798, 165, 22, 36))
+        surf.fill((74, 16, 10), R_(645, 30, 22, 95))  # шпиль
+        for block in self.YR_BLOCKS[1:]:
+            pygame.draw.rect(surf, (16, 24, 10), R_(*block).move(20, 24))
+            cliff(*block)
+        # кладбище: дорожки, ограда, надгробия, дерево
+        pygame.draw.polygon(surf, (132, 82, 74), [P_(*p) for p in ((300,650), (390,570), (520,600), (500,690), (370,700))])
+        for x, y, w, h in self.YR_FENCE:
+            surf.fill((188, 130, 118), R_(x, y, w, h))
+        pygame.draw.lines(surf, (188, 130, 118), False, [P_(*p) for p in ((418,560), (418,532), (452,532), (452,560))], 24)
+        for x, y in ((270,625), (280,665), (345,588), (490,610), (500,650), (470,690)):
+            pygame.draw.rect(surf, (206, 164, 152), R_(x, y, 15, 10), border_radius=8)
+        surf.fill((70, 34, 18), R_(366, 588, 30, 68))
+        for x, y in ((370,585), (400,615), (395,645)):
+            pygame.draw.circle(surf, (22, 44, 22), P_(x, y), 62)
+        surf.fill((198, 150, 144), R_(1062, 405, 40, 16))  # беседка
+        for x in (1065, 1095):
+            surf.fill((198, 150, 144), R_(x, 420, 5, 30))
+        for x, y, c in self.YR_TREES:
+            pygame.draw.circle(surf, (14, 24, 10), P_(x + 6, y + 14), 30)
+            surf.fill((96, 36, 24), R_(x - 3, y, 7, 22))
+            pygame.draw.circle(surf, self.YR_TREE_COLORS[c], P_(x, y), 38)
+            pygame.draw.circle(surf, tuple(min(255, v + 30) for v in self.YR_TREE_COLORS[c]), P_(x - 4, y - 4), 14)
+        surf.fill((235, 185, 185), special_flags=pygame.BLEND_RGB_MULT)  # красноватый полумрак
+        self._yr_surface = surf
+        return surf
+
     def _ensure_map(self, map_id: str) -> None:
-        want = "brandon" if map_id == "brandon_place" else "glass"
+        want = {"brandon_place": "brandon", "horror_hotel": "hotel", "yorick": "yorick"}.get(map_id, "glass")
         if want == self.layout:
             return
         self.layout = want
         if want == "brandon":
             settings.WORLD_WIDTH, settings.WORLD_HEIGHT = self._br_dims()
+        elif want == "yorick":
+            settings.WORLD_WIDTH, settings.WORLD_HEIGHT = round(1036 * self.YR_K), round(720 * self.YR_K)
+        elif want == "hotel":
+            settings.WORLD_WIDTH, settings.WORLD_HEIGHT = 601 * self.HOTEL_SCALE, 558 * self.HOTEL_SCALE
         else:
             settings.WORLD_WIDTH, settings.WORLD_HEIGHT = GLASS_W, GLASS_H
         self.explored_mask = pygame.Surface((settings.WORLD_WIDTH, settings.WORLD_HEIGHT), pygame.SRCALPHA)
         if want == "brandon":
             self._build_brandon_map()
+        elif want == "yorick":
+            self._build_yorick_map()
+        elif want == "hotel":
+            self._build_hotel_map()
         else:
             self._build_glass_houses_map()
 
     def _render_current_world(self) -> pygame.Surface:
-        return self._render_brandon_surface() if self.layout == "brandon" else self._render_world_surface()
+        if self.layout == "yorick":
+            return self._render_yorick_surface()
+        if self.layout == "hotel":
+            return self._render_hotel_surface()
+        if self.layout != "brandon":
+            return self._render_world_surface()
+        night = self._render_brandon_surface().copy()  # копия: оригинал может быть кэширован
+        night.fill((95, 105, 135), special_flags=pygame.BLEND_RGB_MULT)  # ночь, меньше числа — темнее
+        return night
 
     @staticmethod
     def _br_pt(x: float, y: float) -> tuple[int, int]:
@@ -1773,23 +2025,12 @@ class Game:
                 elif self.skillcheck_generator is not None:
                     continue
                 elif self.menu_open:
-                    if event.key == pygame.K_RETURN:
-                        self.menu_open = False
-                        self.reset()
-                    elif event.key == pygame.K_LEFT:
-                        self.survivor_index = (self.survivor_index - 1) % len(settings.SURVIVOR_ROSTER)
-                    elif event.key == pygame.K_RIGHT:
-                        self.survivor_index = (self.survivor_index + 1) % len(settings.SURVIVOR_ROSTER)
-                    elif event.key == pygame.K_UP:
-                        self.killer_index = (self.killer_index - 1) % len(settings.KILLER_ROSTER)
-                    elif event.key == pygame.K_DOWN:
-                        self.killer_index = (self.killer_index + 1) % len(settings.KILLER_ROSTER)
-                    elif event.key == pygame.K_l:
-                        self.mode = "LMS" if self.mode == "CLASSIC" else "CLASSIC"
-                    elif event.key == pygame.K_LEFTBRACKET:
-                        self.map_index = (self.map_index - 1) % len(settings.MAP_ROSTER)
-                    elif event.key == pygame.K_RIGHTBRACKET:
-                        self.map_index = (self.map_index + 1) % len(settings.MAP_ROSTER)
+                    if self.loading_timer <= 0 and event.key in (pygame.K_i, pygame.K_TAB):
+                        self.inventory_open = not self.inventory_open
+                    elif event.key == pygame.K_ESCAPE:
+                        self.inventory_open = False
+                elif self.game_over and event.key == pygame.K_RETURN:
+                    self._open_lobby()
                 elif self.player_is_killer and not self.game_over:
                     if event.key in (pygame.K_p, pygame.K_ESCAPE):
                         self.paused = not self.paused
@@ -2217,8 +2458,9 @@ class Game:
         enemy.dir_x, enemy.dir_y = dx, dy
         slow = settings.SLOWNESS_II_MULT if enemy.slow_timer > 0.0 else 1.0
         step = enemy.speed * speed_mult * slow * 60.0 * dt
-        enemy._move_with_walls(dx * step, "x", self.base_walls)
-        enemy._move_with_walls(dy * step, "y", self.base_walls)
+        survivor_rects = [survivor.rect for survivor in self._living_survivors()]
+        enemy._move_with_walls(dx * step, "x", self.base_walls, survivor_rects)
+        enemy._move_with_walls(dy * step, "y", self.base_walls, survivor_rects)
 
     def _begin_two_time_prayer(self) -> None:
         player = self.player
@@ -3308,14 +3550,15 @@ class Game:
         if self.player_is_killer:
             return
         p, e = self.player, self.enemy
+        touch_rect = e.rect.inflate(2, 2)
         survivors = [
             survivor for survivor in self._attackable_survivors()
-            if survivor.rect.colliderect(e.rect)
+            if survivor.rect.colliderect(touch_rect)
         ]
         clones = [
             clone for clone in self.clones
             if clone.timer > 0.0 and clone.player.hp > 0.0
-            and clone.player.rect.colliderect(e.rect)
+            and clone.player.rect.colliderect(touch_rect)
         ]
         if clones and survivors:
             target_clone = max(clones, key=lambda clone: clone.player.hp)
@@ -4917,7 +5160,7 @@ class Game:
             p.update(
                 dt,
                 bot_keys,
-                self.base_walls + self.spikes,
+                self.base_walls + self.spikes + [killer_rect],
                 speed_mult=slow_mult,
                 crouch_target=killer_rect.center,
             )
@@ -5077,6 +5320,7 @@ class Game:
         if self.menu_open:
             self.music.stop()
             self.ambient_music.stop()
+            self._update_lobby(dt)
             return
         if self.paused:
             self.music.pause()
@@ -5112,7 +5356,7 @@ class Game:
             self.player.update(
                 dt,
                 player_keys,
-                active_walls,
+                active_walls + [self.enemy.rect],
                 speed_mult=speed_mult,
                 crouch_target=self.enemy.rect.center,
             )
@@ -5134,7 +5378,12 @@ class Game:
             self.enemy.chasing = False
             self.enemy.target_sprinting = False
             self._apply_killer_speed()
-            self.enemy.update(dt, self.enemy.rect, self.base_walls)
+            self.enemy.update(
+                dt,
+                self.enemy.rect,
+                self.base_walls,
+                [survivor.rect for survivor in self._living_survivors()],
+            )
             self._move_player_killer(dt, keys)
         else:
             focus = self.killer_focus
@@ -5167,7 +5416,12 @@ class Game:
                     default=None,
                 )
             self.enemy.target_sprinting = bool(focus and (focus.sprinting or focus.charging))
-            self.enemy.update(dt, self.killer_target, self.base_walls)
+            self.enemy.update(
+                dt,
+                self.killer_target,
+                self.base_walls,
+                [survivor.rect for survivor in self._living_survivors()],
+            )
         self._resolve_shedletsky_slashes()
         self._update_camera(dt)
 
@@ -5317,10 +5571,27 @@ class Game:
             self._ui_cache[key] = s
         return s
 
+    def _render_image(self, character_id: str, d: int) -> pygame.Surface | None:
+        """Рендер выжившего из assets/images/renders/ (квадрат d x d) или None."""
+        key = ("render", character_id, d)
+        if key not in self._ui_cache:
+            path = settings.IMAGES_DIR / "renders" / f"{character_id}.png"
+            self._ui_cache[key] = None
+            if path.is_file():
+                image = pygame.image.load(str(path)).convert_alpha()
+                self._ui_cache[key] = pygame.transform.smoothscale(image, (d, d))
+        return self._ui_cache[key]
+
     def _portrait(self, character_id: str, d: int, body=(90, 90, 100)) -> pygame.Surface:
         """Круглый портрет: голова и плечи модели из characters.py."""
         key = ("portrait", character_id, d)
         s = self._ui_cache.get(key)
+        image = self._render_image(character_id, d) if s is None else None
+        if image is not None:  # круглый портрет из рендера
+            s = pygame.Surface((d, d), pygame.SRCALPHA)
+            pygame.draw.circle(s, (255, 255, 255, 255), (d // 2, d // 2), d // 2)
+            s.blit(image, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            self._ui_cache[key] = s
         if s is None:
             s = pygame.Surface((d, d), pygame.SRCALPHA)
             pygame.draw.circle(s, (13, 14, 17, 255), (d // 2, d // 2), d // 2)
@@ -6498,164 +6769,247 @@ class Game:
             self.canvas.blit(surf, surf.get_rect(center=(cx, y)))
             y += 50 if big else 34
 
-    @staticmethod
-    def _menu_card_rect(index: int) -> pygame.Rect:
-        return pygame.Rect(28 + index * 304, 118, 288, 372)
+    # ---------------- Загрузочный экран и лобби ----------------
+    LOADING_TIME = 6.0
+    LOBBY_TIME = 15.0
+    LOBBY_FLOOR = ((40, 110), (920, 110), (920, 604), (40, 604))
+    LOBBY_PROPS = (  # вид, x, y, ширина, высота: всё непроходимое
+        ("fireplace", 40, 250, 66, 150), ("shelf", 150, 110, 200, 40), ("armchair", 190, 215, 66, 66),
+        ("armchair", 190, 380, 66, 66), ("table", 300, 285, 70, 100), ("sofa", 410, 260, 60, 150),
+        ("record", 620, 150, 90, 46), ("stairs", 740, 110, 180, 210), ("sofa", 780, 420, 60, 120),
+        ("plant", 60, 540, 46, 46), ("plant", 870, 550, 40, 40),
+    )
+    LOBBY_WALLS = tuple(p[1:] for p in LOBBY_PROPS)
+
+    def _open_lobby(self) -> None:
+        self.menu_open = True
+        self.game_over = False
+        self.paused = False
+        self.mode = "CLASSIC"
+        self.lobby_timer = self.LOBBY_TIME
+        self.inventory_open = False
+        self.lobby_pos = pygame.Vector2(560, 480)
+        self.music.stop()
+        self.ambient_music.stop()
+
+    def _start_match(self) -> None:
+        self.menu_open = False
+        self.map_index = (self.map_choice if self.map_choice >= 0
+                          else random.randrange(len(settings.MAP_ROSTER)))
+        self.reset()
+
+    def _update_lobby(self, dt: float) -> None:
+        if self.loading_timer > 0:
+            self.loading_timer -= dt
+            return
+        if self.inventory_open:
+            return
+        self.lobby_timer -= dt
+        if self.lobby_timer <= 0:
+            self._start_match()
+            return
+        keys = pygame.key.get_pressed()
+        move = pygame.Vector2(
+            (keys[pygame.K_d] or keys[pygame.K_RIGHT]) - (keys[pygame.K_a] or keys[pygame.K_LEFT]),
+            (keys[pygame.K_s] or keys[pygame.K_DOWN]) - (keys[pygame.K_w] or keys[pygame.K_UP]),
+        )
+        if not move.length_squared():
+            return
+        move.scale_to_length(210 * dt)
+        for axis in (0, 1):
+            pos = pygame.Vector2(self.lobby_pos)
+            pos[axis] += move[axis]
+            feet = pygame.Rect(0, 0, 24, 24)
+            feet.center = (round(pos.x), round(pos.y))
+            if feet.collidelist(self.LOBBY_WALLS) < 0 and self._on_lobby_floor(pos):
+                self.lobby_pos = pos
+
+    def _on_lobby_floor(self, p) -> bool:
+        inside = False
+        points = self.LOBBY_FLOOR
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+            if (y1 > p.y) != (y2 > p.y) and p.x < x1 + (p.y - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+        return inside
 
     @staticmethod
-    def _menu_arrow_rect(index: int, direction: int) -> pygame.Rect:
-        card = Game._menu_card_rect(index)
-        x = card.left + 12 if direction < 0 else card.right - 48
-        return pygame.Rect(x, 270, 36, 42)
+    def _inventory_button() -> pygame.Rect:
+        return pygame.Rect(16, 280, 96, 80)
 
     @staticmethod
-    def _menu_mode_rect() -> pygame.Rect:
-        return pygame.Rect(34, 526, 218, 66)
-
-    @staticmethod
-    def _menu_start_rect() -> pygame.Rect:
-        return pygame.Rect(680, 520, 246, 78)
+    def _inventory_slot(row: int, index: int) -> pygame.Rect:
+        return pygame.Rect(150 + (index % 4) * 168, (150 if row == 0 else 390) + (index // 4) * 68, 156, 58)
 
     def _handle_menu_click(self, point: tuple[int, int]) -> None:
-        pos = pygame.Vector2(point)
-        if self._menu_start_rect().collidepoint(pos):
-            self.menu_open = False
-            self.reset()
+        if self.loading_timer > 0:
             return
-        if self._menu_mode_rect().collidepoint(pos):
-            self.mode = "LMS" if self.mode == "CLASSIC" else "CLASSIC"
+        if self._inventory_button().collidepoint(point):
+            self.inventory_open = not self.inventory_open
             return
-        rosters = (settings.SURVIVOR_ROSTER, settings.KILLER_ROSTER, settings.MAP_ROSTER)
-        attributes = ("survivor_index", "killer_index", "map_index")
-        for index, (roster, attribute) in enumerate(zip(rosters, attributes)):
-            for direction in (-1, 1):
-                if self._menu_arrow_rect(index, direction).collidepoint(pos):
-                    setattr(self, attribute, (getattr(self, attribute) + direction) % len(roster))
-                    return
-            if self._menu_card_rect(index).collidepoint(pos):
-                setattr(self, attribute, (getattr(self, attribute) + 1) % len(roster))
-                return
+        if not self.inventory_open:
+            return
+        if pygame.Rect(790, 76, 40, 36).collidepoint(point):
+            self.inventory_open = False
+        for step, x in ((-1, 250), (1, 690)):
+            if pygame.Rect(x, 500, 40, 40).collidepoint(point):
+                total = len(settings.MAP_ROSTER) + 1
+                self.map_choice = (self.map_choice + 1 + step) % total - 1
+        for row, (roster, name) in enumerate((
+            (settings.SURVIVOR_ROSTER, "survivor_index"), (settings.KILLER_ROSTER, "killer_index"),
+        )):
+            for i in range(len(roster)):
+                if self._inventory_slot(row, i).collidepoint(point):
+                    setattr(self, name, i)
 
-    def _draw_menu_card(self, index: int, heading: str, selected: dict, accent,
-                        counter: str, detail_lines: tuple[str, ...]) -> None:
-        card = self._menu_card_rect(index)
-        hovered = card.collidepoint(pygame.mouse.get_pos())
-        pygame.draw.rect(self.canvas, (20, 23, 31), card.move(0, 5), border_radius=12)
-        pygame.draw.rect(self.canvas, (27, 31, 41), card, border_radius=12)
-        pygame.draw.rect(self.canvas, (72, 78, 93) if hovered else (48, 53, 65), card, 2, border_radius=12)
-        pygame.draw.rect(self.canvas, accent, (card.left + 2, card.top + 2, card.width - 4, 4), border_radius=2)
-        self._ui_text(self.small_font, heading.upper(), (170, 177, 191),
-                      (card.centerx, card.top + 20), "midtop")
-        self._ui_text(self.small_font, counter, (115, 123, 140),
-                      (card.centerx, card.top + 45), "midtop", shadow=False)
+    def _build_lobby_surface(self) -> pygame.Surface:
+        s = pygame.Surface((960, 640))
+        rnd = random.Random(12)
 
-        spotlight = pygame.Rect(card.left + 28, card.top + 76, card.width - 56, 144)
-        pygame.draw.rect(self.canvas, (18, 21, 29), spotlight, border_radius=10)
-        pygame.draw.ellipse(self.canvas, (38, 42, 52), (spotlight.centerx - 55, spotlight.bottom - 47, 110, 22))
-        pygame.draw.circle(self.canvas, tuple(min(255, c + 16) for c in accent),
-                           (spotlight.centerx, spotlight.centery - 2), 52, 1)
+        def box(color, rect, radius=8, width=0):
+            pygame.draw.rect(s, color, rect, width, border_radius=radius)
 
-        if index == 0:
-            preview = Player(0, 0, selected["id"])
-            preview.rect.center = (spotlight.centerx, spotlight.centery + 2)
-            preview.pos_x = preview.rect.x
-            preview.pos_y = preview.rect.y
-            preview.draw(self.canvas)
-        elif index == 1:
-            preview = Enemy(0, 0, character_id=selected["id"])
-            preview.rect.center = (spotlight.centerx, spotlight.centery + 2)
-            preview.pos_x = preview.rect.x
-            preview.pos_y = preview.rect.y
-            preview.draw(self.canvas)
-        else:
-            mini = pygame.Rect(spotlight.left + 13, spotlight.top + 17, spotlight.width - 26, spotlight.height - 34)
-            pygame.draw.rect(self.canvas, selected["grass"], mini, border_radius=6)
-            tile = selected["alt"]
-            for col in range(5):
-                for row in range(3):
-                    if (col + row + self.map_index) % 2 == 0:
-                        x = mini.left + 8 + col * (mini.width - 18) // 5
-                        y = mini.top + 8 + row * (mini.height - 18) // 3
-                        pygame.draw.rect(self.canvas, tile, (x, y, 34, 25), border_radius=3)
-            pygame.draw.line(self.canvas, (196, 177, 141), mini.topleft, mini.bottomright, 4)
-            pygame.draw.rect(self.canvas, (230, 211, 165), mini, 2, border_radius=6)
+        for y in range(0, 640, 22):  # доски пола
+            x = -rnd.randrange(150)
+            while x < 960:
+                length, tone = rnd.randint(100, 190), rnd.randint(-8, 8)
+                box((100 + tone, 72 + tone, 50 + tone), (x, y, length - 2, 20), 2)
+                x += length
+        for y in range(0, 110, 22):  # бревенчатые стены
+            box((82, 55, 36), (0, y, 960, 21), 10)
+            box((112, 78, 50), (6, y + 3, 948, 4), 2)
+        for x in (0, 920, ):
+            box((66, 44, 30), (x, 0, 40, 640), 4)
+        box((66, 44, 30), (0, 604, 960, 36), 4)
+        box((48, 30, 20), (470, 26, 90, 92), 6)  # дверь
+        box((150, 110, 70), (478, 34, 74, 80), 4, 3)
+        pygame.draw.circle(s, (232, 200, 110), (542, 76), 6)
+        box((196, 186, 164), (150, 190, 350, 290), 14)  # ковры
+        box((138, 62, 52), (164, 204, 322, 262), 10, 5)
+        pygame.draw.circle(s, (86, 106, 120), (810, 480), 100)
 
-        self._ui_text(self.font, selected["name"], (244, 245, 248),
-                      (card.centerx, card.top + 235), "midtop")
-        if index == 0:
-            meta = selected["role"].upper()
-        elif index == 1:
-            meta = "KILLER"
-        else:
-            meta = "SELECTED MAP"
-        self._ui_text(self.small_font, meta, accent, (card.centerx, card.top + 264), "midtop", shadow=False)
+        for kind, x, y, w, h in self.LOBBY_PROPS:
+            r = pygame.Rect(x, y, w, h)
+            box((38, 27, 22), r.move(7, 9), 12)  # тень
+            if kind == "fireplace":
+                box((74, 72, 76), r, 6)
+                for _ in range(45):
+                    pygame.draw.circle(s, rnd.choice(((104, 100, 102), (88, 86, 90), (120, 114, 110))),
+                                       (rnd.randint(x + 8, x + w - 20), rnd.randint(y + 8, y + h - 8)), 9)
+                box((28, 18, 14), (x + 38, y + 40, 28, 70))
+                for dy, rad in ((58, 11), (76, 14), (94, 9)):
+                    pygame.draw.circle(s, (240, 120, 30), (x + 52, y + dy), rad)
+                    pygame.draw.circle(s, (255, 214, 90), (x + 52, y + dy), rad // 2)
+            elif kind == "shelf":
+                box((70, 44, 28), r, 3)
+                for bx in range(x + 8, x + w - 10, 9):
+                    box(rnd.choice(((158, 62, 52), (62, 92, 124), (128, 116, 62), (84, 112, 76))),
+                        (bx, y + rnd.randint(5, 10), 7, 27), 1)
+            elif kind in ("armchair", "sofa"):
+                box((48, 48, 54), r, 14)
+                seat = r.inflate(-20, -16)
+                box((206, 201, 192) if kind == "armchair" else (122, 112, 102), seat)
+                if kind == "sofa":
+                    pygame.draw.line(s, (60, 54, 50), (seat.left, seat.centery), (seat.right, seat.centery), 3)
+            elif kind in ("table", "record"):
+                box((70, 46, 30), r, 8)
+                box((128, 88, 56), r.inflate(-10, -10), 5)
+                if kind == "table":
+                    box((232, 226, 208), (x + 22, y + 34, 26, 34), 2)
+                else:
+                    pygame.draw.circle(s, (24, 22, 26), r.center, 17)
+                    pygame.draw.circle(s, (190, 60, 60), r.center, 5)
+            elif kind == "stairs":
+                for i in range(10):
+                    step = (x, y + i * h // 10, w, h // 10)
+                    box((142 - i * 8, 102 - i * 6, 68 - i * 4), step, 0)
+                    box((50, 32, 22), step, 0, 2)
+                box((46, 30, 20), (x, y, 10, h), 2)
+            else:  # растение
+                pygame.draw.circle(s, (120, 70, 46), r.center, w // 2)
+                for dx, dy in ((-8, -4), (9, -8), (2, 9), (0, 0)):
+                    pygame.draw.circle(s, (58, 108, 62), (r.centerx + dx, r.centery + dy), w // 3)
 
-        for line_num, text in enumerate(detail_lines):
-            self._ui_text(self.small_font, text, (171, 178, 191),
-                          (card.centerx, card.top + 296 + line_num * 19), "midtop", shadow=False)
+        dark = pygame.Surface((960, 640))  # полумрак и свет ламп
+        dark.fill((96, 90, 100))
+        for x, y, radius in ((130, 325, 210), (330, 330, 230), (515, 130, 130), (665, 175, 150), (600, 480, 220), (850, 300, 150)):
+            glow = pygame.Surface((radius * 2, radius * 2))
+            for n in range(12):
+                glow.fill((0, 0, 0))
+                pygame.draw.circle(glow, (13, 11, 8), (radius, radius), radius - n * radius // 13)
+                dark.blit(glow, (x - radius, y - radius), special_flags=pygame.BLEND_RGB_ADD)
+        s.blit(dark, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        return s
 
-        for direction, symbol in ((-1, "<"), (1, ">")):
-            button = self._menu_arrow_rect(index, direction)
-            button_hover = button.collidepoint(pygame.mouse.get_pos())
-            fill = (61, 67, 82) if button_hover else (39, 44, 56)
-            pygame.draw.rect(self.canvas, fill, button, border_radius=7)
-            pygame.draw.rect(self.canvas, accent if button_hover else (76, 82, 96), button, 1, border_radius=7)
-            self._ui_text(self.font, symbol, (245, 246, 250), button.center, "center", shadow=False)
+    def _build_loading_surface(self) -> pygame.Surface:
+        surface = pygame.Surface((960, 640))
+        path = settings.IMAGES_DIR / "loading.png"
+        if not path.is_file():
+            raise FileNotFoundError(f"Loading image is missing: {path}")
+        art = pygame.image.load(str(path)).convert()
+        # рисунок 16:9 вписывается по ширине, сверху и снизу остаётся чёрный фон
+        height = round(960 * art.get_height() / art.get_width())
+        surface.blit(pygame.transform.smoothscale(art, (960, height)), (0, (640 - height) // 2))
+        return surface
+
+    def _draw_loading(self) -> None:
+        if self._loading_image is None:
+            self._loading_image = self._build_loading_surface()
+            self._percent_font = pygame.font.SysFont("georgia,timesnewroman", 56)
+        self.canvas.blit(self._loading_image, (0, 0))
+        percent = int(100 * (1 - max(0.0, self.loading_timer) / self.LOADING_TIME))
+        self._ui_text(self._percent_font, f"{percent}%", (255, 255, 255), (24, 620), "bottomleft")
 
     def _draw_menu(self) -> None:
-        self.canvas.fill((12, 14, 20))
-        for y in range(0, settings.SCREEN_HEIGHT, 4):
-            shade = 14 + int(5 * y / settings.SCREEN_HEIGHT)
-            pygame.draw.line(self.canvas, (shade, shade + 2, shade + 7), (0, y), (settings.SCREEN_WIDTH, y))
+        if self.loading_timer > 0:
+            self._draw_loading()
+            self._present_canvas()
+            return
+        self.canvas.blit(self._lobby_surface, (0, 0))
+        avatar = Player(0, 0, settings.SURVIVOR_ROSTER[self.survivor_index]["id"])
+        avatar.rect.center = (round(self.lobby_pos.x), round(self.lobby_pos.y))
+        avatar.pos_x, avatar.pos_y = avatar.rect.x, avatar.rect.y
+        avatar.draw(self.canvas)
 
-        pygame.draw.rect(self.canvas, (120, 34, 43), (34, 34, 5, 48), border_radius=2)
-        self._ui_text(self.big_font, "FORSAKEN", (246, 246, 249), (54, 28), "topleft")
-        self._ui_text(self.small_font, "CHOOSE YOUR FATE", (164, 170, 182), (57, 75), "topleft", shadow=False)
-        self._ui_text(self.small_font, "SURVIVORS     /     KILLERS     /     MAPS", (111, 119, 134),
-                      (926, 54), "topright", shadow=False)
-        pygame.draw.line(self.canvas, (46, 49, 59), (28, 101), (932, 101), 1)
+        pygame.draw.rect(self.canvas, (10, 9, 10), (390, 0, 180, 58), border_radius=14)
+        self._ui_text(self.small_font, "Round starts in", (235, 230, 220), (480, 8), "midtop")
+        left = max(0, math.ceil(self.lobby_timer))
+        self._ui_text(self.big_font, f"0:{left:02d}", (255, 255, 255), (480, 27), "midtop")
 
-        survivor = settings.SURVIVOR_ROSTER[self.survivor_index]
-        killer = settings.KILLER_ROSTER[self.killer_index]
-        map_data = settings.MAP_ROSTER[self.map_index]
-        survivor_details = (
-            ("Dagger / Crouch / Pray / Ritual", "Undying Devotion")
-            if survivor["id"] == "two_time"
-            else (
-                survivor["ability1"],
-                survivor.get("passive", survivor.get("ability2", "")),
-            )
-        )
-        self._draw_menu_card(0, "Survivor", survivor, survivor["accent"],
-                             f"{self.survivor_index + 1:02d} / {len(settings.SURVIVOR_ROSTER):02d}",
-                             survivor_details)
-        self._draw_menu_card(1, "Killer", killer, killer["accent"],
-                             f"{self.killer_index + 1:02d} / {len(settings.KILLER_ROSTER):02d}",
-                             (killer["ability1"], killer.get("ability2", "")))
-        self._draw_menu_card(2, "Location", map_data, map_data["grass"],
-                             f"{self.map_index + 1:02d} / {len(settings.MAP_ROSTER):02d}",
-                             (f"{settings.SURVIVOR_BOT_MIN}-{settings.SURVIVOR_BOT_MAX} survivor bots",
-                              "Click arrows to browse"))
+        button = self._inventory_button()
+        pygame.draw.rect(self.canvas, (16, 14, 14), button, border_radius=8)
+        pygame.draw.rect(self.canvas, (220, 215, 200), button, 2, border_radius=8)
+        pygame.draw.rect(self.canvas, (220, 215, 200), (46, 298, 36, 32), 3, border_radius=8)
+        pygame.draw.arc(self.canvas, (220, 215, 200), (54, 288, 20, 22), 0, math.pi, 3)
+        self._ui_text(self.small_font, "Inventory", (240, 236, 225), (64, 340), "midtop")
 
-        mode = self._menu_mode_rect()
-        mode_hover = mode.collidepoint(pygame.mouse.get_pos())
-        pygame.draw.rect(self.canvas, (25, 29, 38), mode, border_radius=9)
-        pygame.draw.rect(self.canvas, (80, 85, 99) if mode_hover else (49, 54, 66), mode, 1, border_radius=9)
-        self._ui_text(self.small_font, "GAME MODE", (145, 153, 167), (mode.left + 14, mode.top + 10), shadow=False)
-        self._ui_text(self.font, self.mode, (236, 238, 242), (mode.left + 14, mode.top + 32))
-        toggle = pygame.Rect(mode.right - 50, mode.top + 22, 34, 20)
-        pygame.draw.rect(self.canvas, (119, 39, 49) if self.mode == "LMS" else (57, 64, 77),
-                         toggle, border_radius=10)
-        pygame.draw.circle(self.canvas, (242, 243, 246),
-                           (toggle.right - 10 if self.mode == "LMS" else toggle.left + 10, toggle.centery), 7)
-
-        self._ui_text(self.small_font, "Arrow keys also work  |  Enter to start", (130, 137, 151),
-                      (480, 560), "center", shadow=False)
-        start = self._menu_start_rect()
-        start_hover = start.collidepoint(pygame.mouse.get_pos())
-        pygame.draw.rect(self.canvas, (165, 45, 54) if start_hover else (125, 35, 44), start, border_radius=10)
-        pygame.draw.rect(self.canvas, (216, 82, 90), start, 1, border_radius=10)
-        self._ui_text(self.font, "PLAY", (255, 248, 248), (start.centerx, start.centery - 1), "center")
+        if self.inventory_open:
+            panel = pygame.Rect(130, 70, 710, 500)
+            pygame.draw.rect(self.canvas, (18, 15, 15), panel, border_radius=12)
+            pygame.draw.rect(self.canvas, (220, 215, 200), panel, 2, border_radius=12)
+            self._ui_text(self.font, "X", (255, 255, 255), (810, 94), "center")
+            for row, (title, roster, chosen) in enumerate((
+                ("SURVIVOR", settings.SURVIVOR_ROSTER, self.survivor_index),
+                ("KILLER", settings.KILLER_ROSTER, self.killer_index),
+            )):
+                self._ui_text(self.font, title, (240, 236, 225), (150, 120 if row == 0 else 360))
+                for i, item in enumerate(roster):
+                    slot = self._inventory_slot(row, i)
+                    pygame.draw.rect(self.canvas, (38, 33, 31), slot, border_radius=8)
+                    pygame.draw.rect(self.canvas, item["accent"] if i == chosen else (80, 72, 66),
+                                     slot, 4 if i == chosen else 1, border_radius=8)
+                    image = self._render_image(item["id"], 50) if row == 0 else None
+                    if image is None:
+                        self._ui_text(self.font, item["name"], (245, 242, 235), slot.center, "center")
+                    else:
+                        self.canvas.blit(image, (slot.x + 4, slot.y + 4))
+                        self._ui_text(self.small_font, item["name"], (245, 242, 235),
+                                      (slot.x + 104, slot.centery), "center")
+        if self.inventory_open:
+            title = settings.MAP_ROSTER[self.map_choice]["name"] if self.map_choice >= 0 else "Random"
+            self._ui_text(self.font, "MAP", (240, 236, 225), (150, 511))
+            self._ui_text(self.font, title, (255, 255, 255), (490, 520), "center")
+            for symbol, x in (("<", 270), (">", 710)):
+                self._ui_text(self.big_font, symbol, (255, 255, 255), (x, 520), "center")
         self._present_canvas()
 
     def _draw_attack_hitboxes(self, cam_x: int, cam_y: int) -> None:
@@ -7072,6 +7426,7 @@ class Game:
         self._draw_dex_marker(cam_x, cam_y)
         self._draw_lms_killer_marker(cam_x, cam_y)
         self._draw_two_time_ritual(cam_x, cam_y)
+        self._draw_gh_roof_and_light(cam_x, cam_y)
 
         pygame.transform.smoothscale(
             self.view_surface,

@@ -217,12 +217,19 @@ class Enemy:
 
         return []
 
-    def _move_with_walls(self, amount: float, axis: str, walls: list[pygame.Rect]) -> None:
+    def _move_with_walls(
+        self,
+        amount: float,
+        axis: str,
+        walls: list[pygame.Rect],
+        blocking_rects: list[pygame.Rect] | None = None,
+    ) -> None:
+        colliders = walls + (blocking_rects or [])
         if axis == "x":
             self.pos_x += amount
             self.pos_x = max(0.0, min(self.pos_x, float(settings.WORLD_WIDTH - self.rect.width)))
             self.rect.x = int(round(self.pos_x))
-            for wall in walls:
+            for wall in colliders:
                 if self.rect.colliderect(wall):
                     if amount > 0:
                         self.rect.right = wall.left
@@ -233,7 +240,7 @@ class Enemy:
             self.pos_y += amount
             self.pos_y = max(0.0, min(self.pos_y, float(settings.WORLD_HEIGHT - self.rect.height)))
             self.rect.y = int(round(self.pos_y))
-            for wall in walls:
+            for wall in colliders:
                 if self.rect.colliderect(wall):
                     if amount > 0:
                         self.rect.bottom = wall.top
@@ -322,7 +329,13 @@ class Enemy:
         self._path.clear()
         self._repath_timer = 0.0
 
-    def update(self, dt: float, target_rect: pygame.Rect, walls: list[pygame.Rect]) -> None:
+    def update(
+        self,
+        dt: float,
+        target_rect: pygame.Rect,
+        walls: list[pygame.Rect],
+        blocking_rects: list[pygame.Rect] | None = None,
+    ) -> None:
         self.ability1_cd = max(0.0, self.ability1_cd - dt)
         self.ability2_cd = max(0.0, self.ability2_cd - dt)
         self.ability1_timer = max(0.0, self.ability1_timer - dt)
@@ -358,8 +371,8 @@ class Enemy:
             dx, dy = self.c00lkidd_dash_direction
             self.dir_x, self.dir_y = dx, dy
             step = self.speed * 60.0 * dt
-            self._move_with_walls(dx * step, "x", walls)
-            self._move_with_walls(dy * step, "y", walls)
+            self._move_with_walls(dx * step, "x", walls, blocking_rects)
+            self._move_with_walls(dy * step, "y", walls, blocking_rects)
             self.c00lkidd_dash_timer = max(0.0, self.c00lkidd_dash_timer - dt)
             self.sprinting = False
             return
@@ -413,8 +426,8 @@ class Enemy:
             self.dir_y = dy / dist
             slow = settings.SLOWNESS_II_MULT if self.slow_timer > 0.0 else 1.0
             step = min(self.speed * slow * sprint * 60.0 * dt, dist)
-            self._move_with_walls(self.dir_x * step, "x", walls)
-            self._move_with_walls(self.dir_y * step, "y", walls)
+            self._move_with_walls(self.dir_x * step, "x", walls, blocking_rects)
+            self._move_with_walls(self.dir_y * step, "y", walls, blocking_rects)
             moved = ((self.pos_x - old_x) ** 2 + (self.pos_y - old_y) ** 2) ** 0.5
             if moved < 0.5 and dist > 4.0:
                 self._stuck_timer += dt

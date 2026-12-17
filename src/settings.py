@@ -263,7 +263,7 @@ SHEDLETSKY_CHICKEN_SLOW_TIME = 3.0
 
 # Убийца: Джон Доу (John Doe)
 KILLER_SIZE = 32
-KILLER_SPEED_MULT = 1.05
+KILLER_SPEED_MULT = 1.0  # базовая скорость убийцы совпадает со скоростью выжившего
 KILLER_M1_RANGE = 66.0
 KILLER_M1_ANGLE_COS = 0.2
 KILLER_M1_WIDTH = 44.0
